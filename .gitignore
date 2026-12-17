@@ -1,0 +1,15 @@
+node_modules/
+target/
+dist/
+.env
+.env.*
+!.env.example
+.DS_Store
+packages/engine-wasm/web/
+packages/engine-wasm/node/
+coverage/
+playwright-report/
+test-results/
+apps/api/storage/
+*.tsbuildinfo
+.pgdata/

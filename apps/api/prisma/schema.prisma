@@ -1,0 +1,376 @@
+// Multi-tenant schema. Every tenant-owned table carries org_id and is protected
+// by PostgreSQL row-level security (see migrations/*_rls/migration.sql).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_URL_MIGRATE")
+}
+
+enum Role {
+  owner
+  admin
+  designer
+  workshop
+}
+
+enum TokenPurpose {
+  verify_email
+  reset_password
+}
+
+enum RevisionKind {
+  autosave
+  named
+}
+
+enum ExportFormat {
+  cutlist_csv
+  bom_csv
+  pdf
+}
+
+enum ExportStatus {
+  ready
+  failed
+}
+
+enum PlanCode {
+  free
+  starter
+  professional
+  workshop
+}
+
+enum SubscriptionStatus {
+  active
+  pending
+  past_due
+  halted
+  cancelled
+}
+
+enum InventoryReason {
+  receive
+  consume
+  adjust
+}
+
+enum OffcutStatus {
+  available
+  reserved
+  consumed
+  scrapped
+}
+
+// ---------- Identity (global, not tenant-scoped) ----------
+
+model User {
+  id              String       @id @default(uuid()) @db.Uuid
+  email           String       @unique
+  name            String
+  passwordHash    String       @map("password_hash")
+  emailVerifiedAt DateTime?    @map("email_verified_at")
+  createdAt       DateTime     @default(now()) @map("created_at")
+  memberships     Membership[]
+  sessions        Session[]
+  tokens          UserToken[]
+
+  @@map("users")
+}
+
+model Session {
+  id         String   @id // sha256 of the cookie token; the raw token is never stored
+  userId     String   @map("user_id") @db.Uuid
+  orgId      String   @map("org_id") @db.Uuid
+  expiresAt  DateTime @map("expires_at")
+  createdAt  DateTime @default(now()) @map("created_at")
+  lastSeenAt DateTime @default(now()) @map("last_seen_at")
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model UserToken {
+  id        String       @id // sha256 of the emailed token
+  userId    String       @map("user_id") @db.Uuid
+  purpose   TokenPurpose
+  expiresAt DateTime     @map("expires_at")
+  usedAt    DateTime?    @map("used_at")
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose])
+  @@map("user_tokens")
+}
+
+// ---------- Tenancy ----------
+
+model Organization {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  memberships  Membership[]
+  invites      Invite[]
+  projects     Project[]
+  materials    Material[]
+  subscription Subscription?
+  auditLogs    AuditLog[]
+
+  @@map("organizations")
+}
+
+model Membership {
+  orgId     String       @map("org_id") @db.Uuid
+  userId    String       @map("user_id") @db.Uuid
+  role      Role
+  createdAt DateTime     @default(now()) @map("created_at")
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([orgId, userId])
+  @@index([userId])
+  @@map("memberships")
+}
+
+model Invite {
+  id         String       @id // sha256 of the invite token
+  orgId      String       @map("org_id") @db.Uuid
+  email      String
+  role       Role
+  invitedBy  String       @map("invited_by") @db.Uuid
+  expiresAt  DateTime     @map("expires_at")
+  acceptedAt DateTime?    @map("accepted_at")
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@map("invites")
+}
+
+// ---------- Catalog ----------
+
+model Material {
+  id            String       @id @default(uuid()) @db.Uuid
+  orgId         String       @map("org_id") @db.Uuid
+  code          String
+  name          String
+  thicknessMm   Decimal      @map("thickness_mm") @db.Decimal(6, 1)
+  sheetLengthMm Decimal      @map("sheet_length_mm") @db.Decimal(7, 1)
+  sheetWidthMm  Decimal      @map("sheet_width_mm") @db.Decimal(7, 1)
+  hasGrain      Boolean      @map("has_grain")
+  pricePaise    Int          @map("price_paise")
+  supplier      String?
+  archivedAt    DateTime?    @map("archived_at")
+  createdAt     DateTime     @default(now()) @map("created_at")
+  org           Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  stock         StockItem[]
+  offcuts       Offcut[]
+
+  @@unique([orgId, code])
+  @@map("materials")
+}
+
+// ---------- Projects ----------
+
+model Project {
+  id              String            @id @default(uuid()) @db.Uuid
+  orgId           String            @map("org_id") @db.Uuid
+  name            String
+  /// Incremented on every save; clients send it back as If-Match.
+  currentRevision Int               @default(0) @map("current_revision")
+  archivedAt      DateTime?         @map("archived_at")
+  deletedAt       DateTime?         @map("deleted_at")
+  createdBy       String            @map("created_by") @db.Uuid
+  createdAt       DateTime          @default(now()) @map("created_at")
+  updatedAt       DateTime          @updatedAt @map("updated_at")
+  org             Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  revisions       ProjectRevision[]
+  shareLinks      ShareLink[]
+  exports         Export[]
+
+  @@index([orgId, deletedAt, updatedAt])
+  @@map("projects")
+}
+
+model ProjectRevision {
+  id              String       @id @default(uuid()) @db.Uuid
+  orgId           String       @map("org_id") @db.Uuid
+  projectId       String       @map("project_id") @db.Uuid
+  number          Int
+  kind            RevisionKind
+  label           String?
+  /// Design inputs (engine PlanInput). Derived results are recomputed, not stored.
+  inputs          Json
+  contractVersion Int          @map("contract_version")
+  inputHash       String       @map("input_hash")
+  createdBy       String       @map("created_by") @db.Uuid
+  createdAt       DateTime     @default(now()) @map("created_at")
+  project         Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, number])
+  @@index([orgId])
+  @@map("project_revisions")
+}
+
+model ShareLink {
+  id        String    @id // sha256 of the share token
+  orgId     String    @map("org_id") @db.Uuid
+  projectId String    @map("project_id") @db.Uuid
+  createdBy String    @map("created_by") @db.Uuid
+  expiresAt DateTime? @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  project   Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
+  @@map("share_links")
+}
+
+// ---------- Manufacturing ----------
+
+model Export {
+  id             String       @id @default(uuid()) @db.Uuid
+  orgId          String       @map("org_id") @db.Uuid
+  projectId      String       @map("project_id") @db.Uuid
+  revisionNumber Int          @map("revision_number")
+  format         ExportFormat
+  status         ExportStatus
+  engineVersion  String       @map("engine_version")
+  inputHash      String       @map("input_hash")
+  storageKey     String?      @map("storage_key")
+  byteSize       Int?         @map("byte_size")
+  error          String?
+  createdBy      String       @map("created_by") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at")
+  project        Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, projectId])
+  @@index([orgId, createdAt])
+  @@map("exports")
+}
+
+// ---------- Inventory ----------
+
+model StockItem {
+  id           String           @id @default(uuid()) @db.Uuid
+  orgId        String           @map("org_id") @db.Uuid
+  materialId   String           @map("material_id") @db.Uuid
+  /// Cached sum of the ledger, updated in the same transaction as each entry.
+  quantity     Int              @default(0)
+  createdAt    DateTime         @default(now()) @map("created_at")
+  material     Material         @relation(fields: [materialId], references: [id], onDelete: Restrict)
+  transactions InventoryTxn[]
+
+  @@unique([orgId, materialId])
+  @@map("stock_items")
+}
+
+model InventoryTxn {
+  id          String          @id @default(uuid()) @db.Uuid
+  orgId       String          @map("org_id") @db.Uuid
+  stockItemId String          @map("stock_item_id") @db.Uuid
+  delta       Int
+  reason      InventoryReason
+  note        String?
+  projectId   String?         @map("project_id") @db.Uuid
+  createdBy   String          @map("created_by") @db.Uuid
+  createdAt   DateTime        @default(now()) @map("created_at")
+  stockItem   StockItem       @relation(fields: [stockItemId], references: [id], onDelete: Restrict)
+
+  @@index([orgId, stockItemId, createdAt])
+  @@map("inventory_txns")
+}
+
+model Offcut {
+  id          String              @id @default(uuid()) @db.Uuid
+  orgId       String              @map("org_id") @db.Uuid
+  materialId  String              @map("material_id") @db.Uuid
+  lengthMm    Decimal             @map("length_mm") @db.Decimal(7, 1)
+  widthMm     Decimal             @map("width_mm") @db.Decimal(7, 1)
+  status      OffcutStatus        @default(available)
+  note        String?
+  createdAt   DateTime            @default(now()) @map("created_at")
+  material    Material            @relation(fields: [materialId], references: [id], onDelete: Restrict)
+  reservation OffcutReservation?
+
+  @@index([orgId, materialId, status])
+  @@map("offcuts")
+}
+
+model OffcutReservation {
+  /// Primary key = offcut id: an offcut can be reserved by exactly one project.
+  offcutId   String   @id @map("offcut_id") @db.Uuid
+  orgId      String   @map("org_id") @db.Uuid
+  projectId  String   @map("project_id") @db.Uuid
+  reservedBy String   @map("reserved_by") @db.Uuid
+  createdAt  DateTime @default(now()) @map("created_at")
+  offcut     Offcut   @relation(fields: [offcutId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, projectId])
+  @@map("offcut_reservations")
+}
+
+// ---------- Billing ----------
+
+model Subscription {
+  orgId              String             @id @map("org_id") @db.Uuid
+  plan               PlanCode           @default(free)
+  status             SubscriptionStatus @default(active)
+  provider           String?
+  providerSubId      String?            @unique @map("provider_sub_id")
+  currentPeriodEnd   DateTime?          @map("current_period_end")
+  cancelAtPeriodEnd  Boolean            @default(false) @map("cancel_at_period_end")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+  org                Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  invoices           Invoice[]
+
+  @@map("subscriptions")
+}
+
+model Invoice {
+  id            String       @id @default(uuid()) @db.Uuid
+  orgId         String       @map("org_id") @db.Uuid
+  financialYear String       @map("financial_year")
+  sequence      Int
+  providerRef   String       @unique @map("provider_ref")
+  plan          PlanCode
+  amountPaise   Int          @map("amount_paise")
+  taxPaise      Int          @map("tax_paise")
+  issuedAt      DateTime     @default(now()) @map("issued_at")
+  subscription  Subscription @relation(fields: [orgId], references: [orgId], onDelete: Restrict)
+
+  @@unique([financialYear, sequence])
+  @@index([orgId])
+  @@map("invoices")
+}
+
+model WebhookEvent {
+  id          String   @id // provider event id: processing the same event twice is a no-op
+  provider    String
+  type        String
+  receivedAt  DateTime @default(now()) @map("received_at")
+
+  @@map("webhook_events")
+}
+
+// ---------- Audit ----------
+
+model AuditLog {
+  id        BigInt       @id @default(autoincrement())
+  orgId     String       @map("org_id") @db.Uuid
+  actorId   String?      @map("actor_id") @db.Uuid
+  action    String
+  entity    String
+  entityId  String?      @map("entity_id")
+  detail    Json?
+  createdAt DateTime     @default(now()) @map("created_at")
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, createdAt])
+  @@map("audit_logs")
+}

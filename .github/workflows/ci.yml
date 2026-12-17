@@ -1,0 +1,42 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+concurrency: { group: ci-${{ github.ref }}, cancel-in-progress: true }
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: cutlist, POSTGRES_PASSWORD: cutlist, POSTGRES_DB: cutlist }
+        ports: ["5433:5432"]
+        options: --health-cmd "pg_isready -U cutlist" --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: wasm32-unknown-unknown, components: "clippy, rustfmt" }
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo install wasm-pack --locked
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - name: Prepare test database roles
+        env: { PGPASSWORD: cutlist }
+        run: |
+          psql -h localhost -p 5433 -U cutlist -d cutlist -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE cutlist_app LOGIN PASSWORD 'cutlist_app'" \
+            -c "CREATE DATABASE cutlist_test OWNER cutlist" \
+            -c "GRANT CONNECT ON DATABASE cutlist_test TO cutlist_app"
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm wasm
+      - run: pnpm --filter @cutlist/contracts build
+      - run: pnpm --filter @cutlist/api exec prisma generate
+      - run: pnpm typecheck
+      - run: pnpm -r test
+      - run: pnpm --filter @cutlist/web build
+      - run: pnpm audit --prod --audit-level high

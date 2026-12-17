@@ -1,0 +1,18 @@
+# Local development database. API and web run on the host with `pnpm dev`.
+# Exports are stored on local disk in development (STORAGE_DRIVER=local).
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: cutlist
+      POSTGRES_PASSWORD: cutlist
+      POSTGRES_DB: cutlist
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cutlist"]
+      interval: 3s
+      retries: 20
+
+volumes:
+  pgdata:

@@ -1,0 +1,31 @@
+# Single-host production layout. Only Caddy is published; Postgres and the API stay on the internal network.
+# Secrets come from an env file that is NOT in git: docker compose --env-file /etc/cutlist/prod.env -f infrastructure/docker/compose.prod.yml up -d
+services:
+  web:
+    build: { context: ../.., dockerfile: infrastructure/docker/web.Dockerfile }
+    environment: { SITE_ADDRESS: "${SITE_ADDRESS}" }
+    ports: ["80:80", "443:443"]
+    volumes: [caddy_data:/data]
+    depends_on: [api]
+    restart: unless-stopped
+  api:
+    build: { context: ../.., dockerfile: infrastructure/docker/api.Dockerfile }
+    env_file: ["${API_ENV_FILE:-/etc/cutlist/api.env}"]
+    depends_on: { postgres: { condition: service_healthy } }
+    restart: unless-stopped
+  migrate:
+    build: { context: ../.., dockerfile: infrastructure/docker/api.Dockerfile }
+    env_file: ["${API_ENV_FILE:-/etc/cutlist/api.env}"]
+    command: ["npx", "prisma", "migrate", "deploy"]
+    depends_on: { postgres: { condition: service_healthy } }
+    profiles: [migrate]
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
+      POSTGRES_DB: cutlist
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER}"], interval: 5s, retries: 10 }
+    restart: unless-stopped
+volumes: { pgdata: {}, caddy_data: {} }

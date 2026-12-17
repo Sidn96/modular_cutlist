@@ -1,0 +1,262 @@
+//! Versioned input/output contract. JSON field names are camelCase and match
+//! the TypeScript types in `packages/contracts`.
+
+use crate::units::{Len, Paise};
+use serde::{Deserialize, Serialize};
+
+pub const CONTRACT_VERSION: u32 = 1;
+pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SheetMaterial {
+    pub id: String,
+    pub name: String,
+    pub thickness_mm: f64,
+    /// Sheet length runs along the grain when the board has grain.
+    pub sheet_length_mm: f64,
+    pub sheet_width_mm: f64,
+    pub has_grain: bool,
+    /// Price per full sheet in rupees.
+    pub price_per_sheet: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BackType {
+    /// Back slides into grooves cut in sides, top and bottom.
+    Grooved,
+    /// Back is fixed onto the rear edges of the carcass.
+    Overlay,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CabinetConfig {
+    pub name: String,
+    /// Overall outside dimensions, toe kick included in the height.
+    pub width_mm: f64,
+    pub height_mm: f64,
+    pub depth_mm: f64,
+    pub toe_kick_height_mm: f64,
+    pub toe_kick_setback_mm: f64,
+
+    pub back_type: BackType,
+    pub groove_depth_mm: f64,
+    /// Distance from the rear edge of the carcass to the groove.
+    pub back_setback_mm: f64,
+
+    pub shelf_count: f64,
+    pub shelf_front_setback_mm: f64,
+    /// Total side-to-side clearance so adjustable shelves drop in.
+    pub shelf_clearance_mm: f64,
+
+    pub door_count: f64,
+    /// Gap between neighbouring doors; half of it is left at each outer edge.
+    pub door_gap_mm: f64,
+
+    pub edge_band_thickness_mm: f64,
+    /// true: finished size includes the band, so it is taken off the cut size.
+    pub edge_band_deduct_from_cut: bool,
+    /// Extra band length per edge for trimming overhang.
+    pub edge_band_allowance_mm: f64,
+    pub edge_band_price_per_meter: f64,
+
+    pub carcass_material: SheetMaterial,
+    pub back_material: SheetMaterial,
+}
+
+/// L edges run along the panel length (banding them changes the width);
+/// W edges run along the width (banding them changes the length).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Edge {
+    L1,
+    L2,
+    W1,
+    W2,
+}
+
+impl Edge {
+    pub fn is_long(self) -> bool {
+        matches!(self, Edge::L1 | Edge::L2)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PanelRole {
+    Side,
+    Top,
+    Bottom,
+    Back,
+    Shelf,
+    Door,
+    Plinth,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Grain {
+    /// Grain must run along the panel length.
+    Length,
+    None,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Panel {
+    pub id: String,
+    pub name: String,
+    pub role: PanelRole,
+    pub qty: i64,
+    pub material_id: String,
+    pub thickness: Len,
+    pub finished_length: Len,
+    pub finished_width: Len,
+    pub cut_length: Len,
+    pub cut_width: Len,
+    pub grain: Grain,
+    pub edges: Vec<Edge>,
+    pub machining: Vec<String>,
+}
+
+/// One physical panel in the assembly. x = width (left to right),
+/// y = height (floor up), z = depth (back to front); (x, y, z) is the minimum corner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssemblyBox {
+    pub panel_id: String,
+    pub role: PanelRole,
+    pub x: Len,
+    pub y: Len,
+    pub z: Len,
+    pub sx: Len,
+    pub sy: Len,
+    pub sz: Len,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CabinetResult {
+    pub engine_version: String,
+    pub panels: Vec<Panel>,
+    pub boxes: Vec<AssemblyBox>,
+    pub edge_band_length: Len,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NestConfig {
+    pub kerf_mm: f64,
+    pub trim_mm: f64,
+    pub min_offcut_length_mm: f64,
+    pub min_offcut_width_mm: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rect {
+    pub x: Len,
+    pub y: Len,
+    pub w: Len,
+    pub h: Len,
+}
+
+/// A part on a sheet. x runs along the sheet length (and its grain).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Placement {
+    pub key: String,
+    pub panel_id: String,
+    pub label: String,
+    pub x: Len,
+    pub y: Len,
+    pub w: Len,
+    pub h: Len,
+    pub rotated: bool,
+    pub grain: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Axis {
+    /// A line x = at (crosscut).
+    X,
+    /// A line y = at (rip).
+    Y,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cut {
+    pub order: u32,
+    pub axis: Axis,
+    pub at: Len,
+    pub from: Len,
+    pub to: Len,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SheetLayout {
+    pub index: u32,
+    pub material_id: String,
+    pub material_name: String,
+    pub sheet_length: Len,
+    pub sheet_width: Len,
+    pub trim: Len,
+    pub kerf: Len,
+    pub placements: Vec<Placement>,
+    pub offcuts: Vec<Rect>,
+    pub cuts: Vec<Cut>,
+    /// Part area / usable (trimmed) sheet area, 0..1. Display only.
+    pub utilization: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NestResult {
+    pub version: String,
+    pub sheets: Vec<SheetLayout>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BomMaterialLine {
+    pub material_id: String,
+    pub name: String,
+    pub thickness: Len,
+    pub sheets: i64,
+    pub part_count: i64,
+    /// Sum of part areas in square tenths of a mm.
+    pub part_area: i64,
+    /// Share of bought sheet area not in parts, in basis points (1/100 %).
+    pub waste_bp: i64,
+    pub cost: Paise,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bom {
+    pub materials: Vec<BomMaterialLine>,
+    pub edge_band_length: Len,
+    pub edge_band_cost: Paise,
+    pub total_cost: Paise,
+}
+
+/// Everything derived from one cabinet + cutting setup, in one call.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanInput {
+    pub contract_version: u32,
+    pub cabinet: CabinetConfig,
+    pub nest: NestConfig,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlanOutput {
+    pub engine_version: String,
+    pub contract_version: u32,
+    pub cabinet: CabinetResult,
+    pub nest: NestResult,
+    pub bom: Bom,
+}
