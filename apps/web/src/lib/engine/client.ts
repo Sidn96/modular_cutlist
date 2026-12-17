@@ -1,4 +1,4 @@
-import type { EngineResult, PlanInput, PlanOutput } from '@cutlist/contracts';
+import type { EngineResult, PlanInput, PlanOutput } from '@panelura/contracts';
 import type { EngineRequest, EngineResponse } from './protocol';
 
 export interface PlanResult {

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import type { PlanInput, ProjectDetail, SheetMaterial, ValidationError } from '@cutlist/contracts';
+import { capNestLevel, type PlanInput, type ProjectDetail, type SheetMaterial, type ValidationError } from '@panelura/contracts';
 import { api, ApiError, errorMessage } from '../../lib/api';
 import { EngineClient, type PlanResult } from '../../lib/engine/client';
 import { useEditor } from '../../stores/editor';
@@ -8,7 +8,7 @@ import { useSession } from '../../stores/session';
 import { ConfigForm, nonFiniteErrors } from '../../components/ConfigForm';
 import { CutListTable } from '../../components/CutListTable';
 import { SheetView } from '../../components/SheetView';
-import { Button, ErrorBanner, PageLoader, Spinner } from '../../components/common/ui';
+import { Button, ErrorBanner, PageLoader, Spinner, UpgradeCard } from '../../components/common/ui';
 import { BomTable, ExportsPanel, HistoryPanel, SharePanel } from './panels';
 
 const Viewport3D = lazy(() => import('../../components/Viewport3D').then((m) => ({ default: m.Viewport3D })));
@@ -28,7 +28,7 @@ export function EditorPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [materials, setMaterials] = useState<SheetMaterial[]>([]);
   const [plan, setPlan] = useState<PlanResult | null>(null);
-  const [tab, setTab] = useState<Tab>('3d');
+  const [tab, setTab] = useState<Tab>(me.entitlements.view3d ? '3d' : 'cutlist');
 
   const load = useCallback(async () => {
     setLoadError(null);
@@ -51,9 +51,13 @@ export function EditorPage() {
     return () => engine.current?.dispose();
   }, []);
   const clientErrors = useMemo(() => (ed.inputs ? nonFiniteErrors(ed.inputs) : []), [ed.inputs]);
+  // The on-screen layout uses the same capped nesting level the server uses for exports.
+  const allowedLevel = me.entitlements.nestingLevel;
   useEffect(() => {
-    if (ed.inputs && clientErrors.length === 0 && engine.current) gen.current = engine.current.request(ed.inputs);
-  }, [ed.inputs, clientErrors]);
+    if (!ed.inputs || clientErrors.length > 0 || !engine.current) return;
+    const nest = { ...ed.inputs.nest, level: capNestLevel(ed.inputs.nest.level, allowedLevel) };
+    gen.current = engine.current.request({ ...ed.inputs, nest });
+  }, [ed.inputs, clientErrors, allowedLevel]);
 
   // ---- Autosave (debounced, optimistic concurrency via If-Match)
   const save = useCallback(async (label?: string) => {
@@ -115,14 +119,14 @@ export function EditorPage() {
   return (
     <div className="editor">
       <aside>
-        <div className="flex items-center justify-between border-b border-slate-200 px-3 py-2">
-          <Link to="/app" className="text-xs text-blue-700">← Projects</Link>
+        <div className="flex items-center justify-between border-b border-line px-3 py-2">
+          <Link to="/app" className="text-xs text-accent2">← Projects</Link>
           <div className="flex gap-1">
             <Button variant="ghost" disabled={!canEdit || ed.past.length === 0} onClick={ed.undo} title="Undo (Ctrl/⌘+Z)">Undo</Button>
             <Button variant="ghost" disabled={!canEdit || ed.future.length === 0} onClick={ed.redo} title="Redo (Ctrl/⌘+Shift+Z)">Redo</Button>
           </div>
         </div>
-        <ConfigForm inputs={inputs} materials={materials} errors={errors} readOnly={!canEdit} onChange={ed.edit} />
+        <ConfigForm inputs={inputs} materials={materials} errors={errors} readOnly={!canEdit} allowedLevel={allowedLevel} onChange={ed.edit} />
       </aside>
 
       <main>
@@ -131,15 +135,15 @@ export function EditorPage() {
           <SaveBadge />
           {ed.saveState === 'conflict' && <Button onClick={load}>Reload latest</Button>}
           {ed.saveState === 'error' && <Button onClick={() => save()}>Retry save</Button>}
-          <span className="ml-auto text-xs text-slate-500">
+          <span className="ml-auto text-xs text-muted">
             {out ? `engine ${out.engineVersion} · ${plan!.ms.toFixed(0)} ms` : result ? '' : <Spinner small />}
           </span>
           {canEdit && <Button onClick={() => save(prompt('Name this version', 'Approved by client') ?? undefined)}>Save version</Button>}
         </div>
 
-        <nav className="tabs" role="tablist">
+        <nav className="tabs glass w-fit" role="tablist">
           {TABS.map(([t, label]) => (
-            <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{label}</button>
+            <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{label}{t === '3d' && !me.entitlements.view3d ? ' 🔒' : ''}</button>
           ))}
         </nav>
 
@@ -151,7 +155,8 @@ export function EditorPage() {
         )}
 
         <section className="panel">
-          {tab === '3d' && (out ? <Suspense fallback={<PageLoader />}><Viewport3D boxes={out.cabinet.boxes} /></Suspense> : <Waiting errors={errors} />)}
+          {tab === '3d' && !me.entitlements.view3d && <UpgradeCard plan="Basic" title="3D visualization" body="See the assembled cabinet in 3D, orbit around it and check panel positions before cutting. The cut list, sheet layouts and costs stay available on Free." />}
+          {tab === '3d' && me.entitlements.view3d && (out ? <Suspense fallback={<PageLoader />}><Viewport3D boxes={out.cabinet.boxes} /></Suspense> : <Waiting errors={errors} />)}
           {tab === 'cutlist' && (out ? <CutListTable panels={out.cabinet.panels} materials={[inputs.cabinet.carcassMaterial, inputs.cabinet.backMaterial]} /> : <Waiting errors={errors} />)}
           {tab === 'sheets' && (out ? <SheetView sheets={out.nest.sheets} /> : <Waiting errors={errors} />)}
           {tab === 'bom' && (out ? <BomTable bom={out.bom} bandThicknessMm={inputs.cabinet.edgeBandThicknessMm} /> : <Waiting errors={errors} />)}
@@ -177,6 +182,6 @@ function SaveBadge() {
     error: `Not saved: ${saveError}`,
     conflict: 'Changed somewhere else — reload to continue',
   }[saveState];
-  const color = { saved: 'text-green-700', dirty: 'text-slate-500', saving: 'text-slate-500', error: 'text-red-700', conflict: 'text-red-700' }[saveState];
+  const color = { saved: 'text-success', dirty: 'text-muted', saving: 'text-muted', error: 'text-danger', conflict: 'text-danger' }[saveState];
   return <span className={`text-xs ${color}`} aria-live="polite">{text}</span>;
 }

@@ -151,6 +151,23 @@ pub struct NestConfig {
     pub trim_mm: f64,
     pub min_offcut_length_mm: f64,
     pub min_offcut_width_mm: f64,
+    /// How many packing strategies to try. Missing in older saved designs = advanced.
+    #[serde(default)]
+    pub level: NestLevel,
+}
+
+/// Nesting search depth. Every level produces valid guillotine layouts; higher
+/// levels try more strategies and can use fewer sheets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NestLevel {
+    /// 1 strategy: largest-area-first, best short side fit, shorter-leftover split.
+    Basic,
+    /// 6 strategies: largest-area-first with every fit and split rule.
+    Standard,
+    /// 30 strategies: every sort, fit and split rule.
+    #[default]
+    Advanced,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { fmtRupees, type Bom, type Me, type RevisionSummary } from '@cutlist/contracts';
+import { fmtRupees, type Bom, type Me, type RevisionSummary } from '@panelura/contracts';
 import { api, errorMessage } from '../../lib/api';
 import { Button, ErrorBanner, Spinner } from '../../components/common/ui';
 
@@ -34,10 +34,18 @@ export function BomTable({ bom, bandThicknessMm }: { bom: Bom; bandThicknessMm: 
 interface ExportRow { id: string; format: string; revision: number; engineVersion: string; byteSize: number | null; createdAt: string; downloadUrl: string }
 
 const FORMATS = [
-  { format: 'cutlist.csv', label: 'Cut list (CSV)', needs: 'csvExport' },
-  { format: 'bom.csv', label: 'Bill of materials (CSV)', needs: 'csvExport' },
-  { format: 'pdf', label: 'Manufacturing pack (PDF)', needs: 'pdfExport' },
+  { format: 'cutlist.csv', label: 'Cut list (CSV)' },
+  { format: 'bom.csv', label: 'Bill of materials (CSV)' },
+  { format: 'pdf', label: 'Manufacturing pack (PDF)' },
+  { format: 'layout.dxf', label: 'Sheet layouts (DXF)' },
 ] as const;
+
+/** Mirrors the server gate (exports/routes.ts allowedFormat); the server has the final say. */
+function denial(e: Me['entitlements'], format: (typeof FORMATS)[number]['format']): string | null {
+  if (format === 'layout.dxf') return e.dxfExport === 'none' ? 'DXF is on Starter and above' : null;
+  if (format === 'pdf') return e.pdfExport ? null : 'PDF is on Basic and above';
+  return e.csvExport ? null : 'CSV is on Basic and above';
+}
 
 export function ExportsPanel({ projectId, revision, me, dirty, valid }: { projectId: string; revision: number; me: Me; dirty: boolean; valid: boolean }) {
   const [rows, setRows] = useState<ExportRow[] | null>(null);
@@ -65,29 +73,31 @@ export function ExportsPanel({ projectId, revision, me, dirty, valid }: { projec
 
   return (
     <div className="space-y-4 p-4">
-      <p className="text-sm text-slate-600">
+      <p className="text-sm text-muted">
         Files are built on the server from saved revision <strong>{revision}</strong>{dirty ? ' (your latest changes are still saving)' : ''}.
       </p>
       {error && <ErrorBanner message={error} />}
       <div className="flex flex-wrap gap-2">
         {FORMATS.map((f) => {
-          const allowed = me.entitlements[f.needs];
+          const denied = denial(me.entitlements, f.format);
           return (
-            <Button key={f.format} variant="primary" busy={busy === f.format} disabled={!allowed || !valid || dirty}
-              title={!allowed ? 'Not included in your plan' : !valid ? 'Fix design errors first' : undefined} onClick={() => make(f.format)}>
-              {f.label}{!allowed ? ' — upgrade' : ''}
+            <Button key={f.format} variant={denied ? 'secondary' : 'primary'} busy={busy === f.format} disabled={Boolean(denied) || !valid || dirty}
+              title={denied ?? (!valid ? 'Fix design errors first' : undefined)} onClick={() => make(f.format)}>
+              {f.label}{denied ? ' · upgrade' : ''}
             </Button>
           );
         })}
       </div>
-      <p className="text-xs text-slate-500">DXF export for CNC machines is planned; it will only be offered for machine profiles that have been tested on real hardware.</p>
+      {me.entitlements.dxfExport === 'limited' && <p className="text-xs text-muted">Your plan includes {me.entitlements.dxfMonthlyLimit} DXF exports a month.</p>}
+      {me.plan === 'free' && <p className="text-xs text-muted">The Free plan shows the cut list, sheet layouts and costs on screen. File exports start on the <a className="text-accent2" href="/app/billing">Basic plan</a>.</p>}
+      <p className="text-xs text-muted">DXF: millimetres, one closed outline per part on layer CUT, sheet outlines on SHEET, labels on LABEL. It is a layout for your CAM software, not a machine program; run a test cut on your machine before production. See the manufacturing notes in the PDF.</p>
       <h3 className="pt-2 text-sm font-semibold">Previous exports</h3>
-      {rows === null ? <Spinner /> : rows.length === 0 ? <p className="text-sm text-slate-500">No exports yet.</p> : (
-        <ul className="divide-y divide-slate-100 text-sm">
+      {rows === null ? <Spinner /> : rows.length === 0 ? <p className="text-sm text-muted">No exports yet.</p> : (
+        <ul className="divide-y divide-line text-sm">
           {rows.map((r) => (
             <li key={r.id} className="flex items-center gap-3 py-1.5">
-              <a className="text-blue-700 hover:underline" href={r.downloadUrl}>{r.format}</a>
-              <span className="text-slate-500">revision {r.revision} · engine {r.engineVersion} · {new Date(r.createdAt).toLocaleString()}</span>
+              <a className="text-accent2 hover:underline" href={r.downloadUrl}>{r.format}</a>
+              <span className="text-muted">revision {r.revision} · engine {r.engineVersion} · {new Date(r.createdAt).toLocaleString()}</span>
             </li>
           ))}
         </ul>
@@ -116,16 +126,16 @@ export function HistoryPanel({ projectId, revision, canEdit, onRestored }: { pro
   return (
     <div className="space-y-3 p-4">
       {error && <ErrorBanner message={error} />}
-      <p className="text-sm text-slate-600">Autosaves are kept until you save a named version. Restoring creates a new version, so nothing is lost.</p>
+      <p className="text-sm text-muted">Autosaves are kept until you save a named version. Restoring creates a new version, so nothing is lost.</p>
       {rows === null ? <Spinner /> : (
-        <ul className="divide-y divide-slate-100 text-sm">
+        <ul className="divide-y divide-line text-sm">
           {rows.map((r) => (
             <li key={r.number} className="flex items-center gap-3 py-1.5">
-              <span className="w-10 font-mono text-slate-500">#{r.number}</span>
+              <span className="w-10 font-mono text-muted">#{r.number}</span>
               <span className="flex-1">{r.label ?? (r.kind === 'autosave' ? 'Autosave' : 'Saved')}</span>
-              <span className="text-slate-500">{new Date(r.createdAt).toLocaleString()}</span>
+              <span className="text-muted">{new Date(r.createdAt).toLocaleString()}</span>
               {canEdit && r.number !== revision && <Button variant="ghost" onClick={() => restore(r.number)}>Restore</Button>}
-              {r.number === revision && <span className="text-xs text-green-700">current</span>}
+              {r.number === revision && <span className="text-xs text-success">current</span>}
             </li>
           ))}
         </ul>
@@ -146,16 +156,16 @@ export function SharePanel({ projectId }: { projectId: string }) {
   return (
     <div className="space-y-3 p-4 text-sm">
       {error && <ErrorBanner message={error} />}
-      <p className="text-slate-600">Anyone with a share link can view this project read-only, without signing in. Links expire after 30 days and can be revoked.</p>
+      <p className="text-muted">Anyone with a share link can view this project read-only, without signing in. Links expire after 30 days and can be revoked.</p>
       <Button variant="primary" onClick={async () => {
         try { setCreated((await api<{ url: string }>(`/v1/projects/${projectId}/share-links`, { method: 'POST', body: { expiresInDays: 30 } })).url); await load(); } catch (e) { setError(errorMessage(e)); }
       }}>Create share link</Button>
-      {created && <p className="break-all rounded bg-slate-100 p-2 font-mono text-xs">{created}<br /><span className="font-sans text-slate-500">Copy it now: it is shown only once.</span></p>}
-      <ul className="divide-y divide-slate-100">
+      {created && <p className="break-all rounded bg-bg p-2 font-mono text-xs">{created}<br /><span className="font-sans text-muted">Copy it now: it is shown only once.</span></p>}
+      <ul className="divide-y divide-line">
         {links.map((l) => (
           <li key={l.id} className="flex items-center gap-3 py-1.5">
-            <span className="flex-1 font-mono text-xs text-slate-500">link …{l.id.slice(-8)}</span>
-            <span className="text-slate-500">{l.expiresAt ? `expires ${new Date(l.expiresAt).toLocaleDateString()}` : 'no expiry'}</span>
+            <span className="flex-1 font-mono text-xs text-muted">link …{l.id.slice(-8)}</span>
+            <span className="text-muted">{l.expiresAt ? `expires ${new Date(l.expiresAt).toLocaleDateString()}` : 'no expiry'}</span>
             <Button variant="danger" onClick={async () => { await api(`/v1/share-links/${l.id}`, { method: 'DELETE' }); await load(); }}>Revoke</Button>
           </li>
         ))}

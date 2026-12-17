@@ -42,6 +42,7 @@ export const nestConfigSchema = z.object({
   trimMm: finite,
   minOffcutLengthMm: finite,
   minOffcutWidthMm: finite,
+  level: z.enum(['basic', 'standard', 'advanced']).optional(),
 });
 
 export const planInputSchema = z.object({

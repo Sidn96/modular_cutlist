@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { cleanup } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { defaultPlanInput, STARTER_MATERIALS, type PlanInput } from '@cutlist/contracts';
+import { defaultPlanInput, STARTER_MATERIALS, type PlanInput } from '@panelura/contracts';
 import { ConfigForm, nonFiniteErrors } from './ConfigForm';
 
 afterEach(cleanup);

@@ -13,11 +13,11 @@ COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY packages packages
 COPY apps/api apps/api
 COPY --from=wasm /out/node packages/engine-wasm/node
-RUN pnpm install --frozen-lockfile --filter @cutlist/api... \
- && pnpm --filter @cutlist/contracts build \
- && pnpm --filter @cutlist/api exec prisma generate \
- && pnpm --filter @cutlist/api build \
- && pnpm deploy --filter @cutlist/api --prod /app \
+RUN pnpm install --frozen-lockfile --filter @panelura/api... \
+ && pnpm --filter @panelura/contracts build \
+ && pnpm --filter @panelura/api exec prisma generate \
+ && pnpm --filter @panelura/api build \
+ && pnpm deploy --filter @panelura/api --prod /app \
  && cp -r apps/api/dist apps/api/prisma /app/ \
  && cd /app && npx prisma generate
 

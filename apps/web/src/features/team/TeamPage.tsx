@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ROLES, type Role } from '@cutlist/contracts';
+import { ROLES, type Role } from '@panelura/contracts';
 import { api, errorMessage } from '../../lib/api';
 import { useSession } from '../../stores/session';
 import { Button, Card, ConfirmDialog, ErrorBanner, Field, PageLoader } from '../../components/common/ui';
@@ -50,21 +50,21 @@ export function TeamPage() {
       )}
       <Card title={`Members (plan allows ${me.entitlements.maxMembers})`}>
         {data === null ? <PageLoader /> : (
-          <ul className="divide-y divide-slate-100 text-sm">
+          <ul className="divide-y divide-line text-sm">
             {data.members.map((m) => (
               <li key={m.id} className="flex items-center gap-3 py-2">
-                <span className="flex-1"><strong>{m.name}</strong> <span className="text-slate-500">{m.email}</span></span>
+                <span className="flex-1"><strong>{m.name}</strong> <span className="text-muted">{m.email}</span></span>
                 {me.role === 'owner' && m.id !== me.user.id ? (
-                  <select aria-label={`Role for ${m.name}`} className="rounded border border-slate-300 px-2 py-1" value={m.role}
+                  <select aria-label={`Role for ${m.name}`} className="rounded border border-line px-2 py-1" value={m.role}
                     onChange={(e) => run(() => api(`/v1/org/members/${m.id}`, { method: 'PATCH', body: { role: e.target.value } }))}>
                     {ROLES.map((r) => <option key={r} value={r}>{r}</option>)}
                   </select>
-                ) : <span className="text-slate-500">{m.role}</span>}
-                {isAdmin && m.id !== me.user.id && <Button variant="ghost" className="text-red-700" onClick={() => setRemove(m)}>Remove</Button>}
+                ) : <span className="text-muted">{m.role}</span>}
+                {isAdmin && m.id !== me.user.id && <Button variant="ghost" className="text-danger" onClick={() => setRemove(m)}>Remove</Button>}
               </li>
             ))}
             {data.invites.map((i) => (
-              <li key={i.email} className="flex items-center gap-3 py-2 text-slate-500">
+              <li key={i.email} className="flex items-center gap-3 py-2 text-muted">
                 <span className="flex-1">{i.email} (invited)</span><span>{i.role}</span>
               </li>
             ))}
@@ -76,7 +76,7 @@ export function TeamPage() {
           <form className="flex items-end gap-3" onSubmit={(e) => { e.preventDefault(); void run(async () => { await api('/v1/org/invites', { method: 'POST', body: { email, role } }); setEmail(''); }); }}>
             <div className="flex-1"><Field label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></div>
             <label className="text-sm"><span className="mb-1 block font-medium">Role</span>
-              <select className="rounded-md border border-slate-300 px-2 py-2" value={role} onChange={(e) => setRole(e.target.value as Role)}>
+              <select className="rounded-md border border-line px-2 py-2" value={role} onChange={(e) => setRole(e.target.value as Role)}>
                 {ROLES.filter((r) => r !== 'owner').map((r) => <option key={r} value={r}>{r} — {ROLE_HELP[r]}</option>)}
               </select>
             </label>

@@ -18,7 +18,10 @@ function useAfterSignIn() {
   return async () => {
     await load();
     const next = params.get('next');
-    navigate(next && next.startsWith('/app') ? next : '/app', { replace: true });
+    const plan = params.get('plan');
+    // A plan picked on the pricing page continues to billing after sign-up.
+    const target = next && next.startsWith('/app') ? next : plan && /^[a-z]+$/.test(plan) ? `/app/billing?plan=${plan}` : '/app';
+    navigate(target, { replace: true });
   };
 }
 
@@ -36,13 +39,13 @@ export function LoginPage() {
     }
   });
   return (
-    <AuthLayout title="Sign in" footer={<>New here? <Link className="text-blue-700" to="/register">Create a workspace</Link></>}>
+    <AuthLayout title="Sign in" footer={<>New here? <Link className="text-accent2" to="/register">Create a workspace</Link></>}>
       <form onSubmit={submit} className="space-y-4" noValidate>
         {error && <ErrorBanner message={error} />}
         <Field label="Email" type="email" autoComplete="email" {...form.register('email')} error={form.formState.errors.email?.message} />
         <Field label="Password" type="password" autoComplete="current-password" {...form.register('password')} error={form.formState.errors.password?.message} />
         <Button type="submit" variant="primary" className="w-full" busy={form.formState.isSubmitting}>Sign in</Button>
-        <p className="text-center text-xs"><Link className="text-blue-700" to="/forgot-password">Forgot your password?</Link></p>
+        <p className="text-center text-xs"><Link className="text-accent2" to="/forgot-password">Forgot your password?</Link></p>
       </form>
     </AuthLayout>
   );
@@ -65,7 +68,7 @@ export function RegisterPage() {
   });
   const err = form.formState.errors;
   return (
-    <AuthLayout title="Create your workspace" footer={<>Already have an account? <Link className="text-blue-700" to="/login">Sign in</Link></>}>
+    <AuthLayout title="Create your workspace" footer={<>Already have an account? <Link className="text-accent2" to="/login">Sign in</Link></>}>
       <form onSubmit={submit} className="space-y-4" noValidate>
         {error && <ErrorBanner message={error} />}
         <Field label="Your name" autoComplete="name" {...form.register('name')} error={err.name?.message} />
@@ -88,8 +91,8 @@ export function VerifyEmailPage() {
   }, [params]);
   return (
     <AuthLayout title="Confirm email">
-      {state === 'working' && <p className="text-sm text-slate-600">Confirming…</p>}
-      {state === 'done' && <p className="text-sm">Your email is confirmed. <Link className="text-blue-700" to="/app">Continue</Link></p>}
+      {state === 'working' && <p className="text-sm text-muted">Confirming…</p>}
+      {state === 'done' && <p className="text-sm">Your email is confirmed. <Link className="text-accent2" to="/app">Continue</Link></p>}
       {state !== 'working' && state !== 'done' && <ErrorBanner message={state} />}
     </AuthLayout>
   );
@@ -103,9 +106,9 @@ export function ForgotPasswordPage() {
     setSent(true);
   });
   return (
-    <AuthLayout title="Reset your password" footer={<Link className="text-blue-700" to="/login">Back to sign in</Link>}>
+    <AuthLayout title="Reset your password" footer={<Link className="text-accent2" to="/login">Back to sign in</Link>}>
       {sent ? (
-        <p className="text-sm text-slate-600">If an account exists for that email, a reset link is on its way. It works for one hour.</p>
+        <p className="text-sm text-muted">If an account exists for that email, a reset link is on its way. It works for one hour.</p>
       ) : (
         <form onSubmit={submit} className="space-y-4" noValidate>
           <Field label="Email" type="email" {...form.register('email')} error={form.formState.errors.email?.message} />
@@ -157,7 +160,7 @@ export function AcceptInvitePage() {
     <AuthLayout title="Join the workspace">
       <form onSubmit={submit} className="space-y-4" noValidate>
         {error && <ErrorBanner message={error} />}
-        <p className="text-sm text-slate-600">New to Cut-List Planner? Enter your name and choose a password. Already have an account? Just enter your password.</p>
+        <p className="text-sm text-muted">New to Panelura? Enter your name and choose a password. Already have an account? Just enter your password.</p>
         <Field label="Your name (new accounts)" {...form.register('name')} />
         <Field label="Password" type="password" {...form.register('password')} error={form.formState.errors.password?.message} />
         <Button type="submit" variant="primary" className="w-full" busy={form.formState.isSubmitting}>Join</Button>

@@ -1,15 +1,15 @@
 mod common;
 
 use common::*;
-use cutlist_engine::cabinet::build_cabinet;
-use cutlist_engine::nesting::{nest_panels, validate_layout};
-use cutlist_engine::types::*;
+use panelura_engine::cabinet::build_cabinet;
+use panelura_engine::nesting::{nest_panels, validate_layout};
+use panelura_engine::types::*;
 use proptest::prelude::*;
 
 fn nest(
     panels: &[Panel],
     f: impl FnOnce(&mut NestConfig),
-) -> Result<NestResult, Vec<cutlist_engine::error::ValidationError>> {
+) -> Result<NestResult, Vec<panelura_engine::error::ValidationError>> {
     let mut cfg = nest_cfg();
     f(&mut cfg);
     nest_panels(panels, &materials(), &cfg)

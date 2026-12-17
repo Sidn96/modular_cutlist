@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import type { EngineResult, ExportFormat, PlanInput, PlanOutput } from '@cutlist/contracts';
+import type { EngineResult, ExportFormat, PlanInput, PlanOutput } from '@panelura/contracts';
 
 interface WasmEngine {
   plan(input: string): string;
@@ -9,7 +9,7 @@ interface WasmEngine {
 
 // wasm-pack's nodejs target is CommonJS and loads the .wasm synchronously.
 const require = createRequire(import.meta.url);
-const wasm = require('@cutlist/engine-wasm/node') as WasmEngine;
+const wasm = require('@panelura/engine-wasm/node') as WasmEngine;
 
 export const engineVersion = (): string => wasm.engineVersion();
 

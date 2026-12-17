@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { SheetMaterial } from '@cutlist/contracts';
+import type { SheetMaterial } from '@panelura/contracts';
 import { api, errorMessage } from '../../lib/api';
 import { useSession } from '../../stores/session';
 import { Button, Card, ConfirmDialog, EmptyState, ErrorBanner, Field, PageLoader } from '../../components/common/ui';
@@ -49,13 +49,13 @@ export function MaterialsPage() {
       <Card title="Sheet materials">
         {rows === null ? <PageLoader /> : rows.length === 0 ? <EmptyState title="No materials" body="Add the boards you buy so designs and costs use your real sizes and prices." /> : (
           <table className="w-full text-sm">
-            <thead className="text-left text-xs text-slate-500"><tr><th className="py-1">Code</th><th>Name</th><th>Thickness</th><th>Sheet</th><th>Grain</th><th>Price / sheet</th><th>Supplier</th><th /></tr></thead>
+            <thead className="text-left text-xs text-muted"><tr><th className="py-1">Code</th><th>Name</th><th>Thickness</th><th>Sheet</th><th>Grain</th><th>Price / sheet</th><th>Supplier</th><th /></tr></thead>
             <tbody>
               {rows.map((m) => (
-                <tr key={m.dbId} className="border-t border-slate-100">
+                <tr key={m.dbId} className="border-t border-line">
                   <td className="py-1.5 font-mono text-xs">{m.id}</td><td>{m.name}</td><td>{m.thicknessMm} mm</td>
                   <td>{m.sheetLengthMm} × {m.sheetWidthMm}</td><td>{m.hasGrain ? 'yes' : '—'}</td><td>₹{m.pricePerSheet.toLocaleString('en-IN')}</td>
-                  <td className="text-slate-500">{m.supplier ?? '—'}</td>
+                  <td className="text-muted">{m.supplier ?? '—'}</td>
                   <td className="text-right">{canEdit && <Button variant="ghost" onClick={() => setArchive(m)}>Archive</Button>}</td>
                 </tr>
               ))}

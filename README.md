@@ -1,8 +1,10 @@
-# Cut-List Planner
+# Panelura
 
-Turns parametric cabinet designs into accurate cut lists, guillotine-cuttable sheet layouts, costed bills of materials and printable manufacturing packs — for modular kitchen, wardrobe and furniture workshops (India first: INR, GST, Razorpay).
+_Design. Optimize. Manufacture._
 
-> Status: pre-release. See [PROJECT_STATUS.md](PROJECT_STATUS.md) for exactly what is built, tested, and not yet verified.
+Turns parametric cabinet designs into accurate cut lists, guillotine-cuttable sheet layouts, costed bills of materials and printable manufacturing packs and DXF layouts — for modular kitchen, wardrobe and furniture workshops (India first: INR, GST, Razorpay).
+
+> Status: pre-release, **not ready for production** until external services are configured. See [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md), [docs/FINAL_PRODUCTION_REPORT.md](docs/FINAL_PRODUCTION_REPORT.md) and [docs/GO_LIVE_CHECKLIST.md](docs/GO_LIVE_CHECKLIST.md).
 
 ## Layout
 
@@ -11,7 +13,7 @@ Turns parametric cabinet designs into accurate cut lists, guillotine-cuttable sh
 | `crates/engine` | Rust geometry engine: cabinet → panels → nesting → BOM → CSV. Integer tenths of a mm, deterministic. |
 | `packages/engine-wasm` | WASM builds of the engine (`web/` for the browser worker, `node/` for the API). Generated: `pnpm wasm`. |
 | `packages/contracts` | Shared TypeScript types, Zod schemas, presets. |
-| `apps/api` | Fastify + Prisma + PostgreSQL (row-level security). Auth, workspaces, projects with revisions, exports (CSV/PDF), billing, inventory. |
+| `apps/api` | Fastify + Prisma + PostgreSQL (row-level security). Auth, workspaces, projects with revisions, exports (CSV/PDF/DXF), Razorpay subscriptions, transactional email, inventory, admin console. |
 | `apps/web` | React + Vite. Editor runs the engine in a Web Worker; 3D preview with react-three-fiber. |
 | `docs/` | [System design](docs/architecture/SYSTEM_DESIGN.md), [decisions](docs/decisions/README.md), [geometry rules](docs/geometry/CABINET_RULES.md), [nesting](docs/manufacturing/NESTING.md), [security](docs/security/SECURITY.md), [testing](docs/testing/TESTING.md), [deployment](docs/deployment/DEPLOYMENT.md), [OpenAPI](docs/api/openapi.json). |
 
@@ -25,7 +27,7 @@ pnpm install
 ```
 
 ```bash
-pnpm wasm && pnpm --filter @cutlist/contracts build
+pnpm wasm && pnpm --filter @panelura/contracts build
 ```
 
 ```bash
@@ -48,4 +50,4 @@ Web: http://localhost:5173 · API: http://localhost:4000 · API docs: http://loc
 pnpm test
 ```
 
-Runs Rust tests then every package's Vitest suite (API tests need PostgreSQL). Also: `pnpm typecheck`, `pnpm --filter @cutlist/web build`, `pnpm test:e2e`.
+Runs Rust tests then every package's Vitest suite (API tests need PostgreSQL). Also: `pnpm typecheck`, `pnpm --filter @panelura/web build`, `pnpm test:e2e`.

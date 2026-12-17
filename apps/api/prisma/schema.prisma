@@ -32,6 +32,7 @@ enum ExportFormat {
   cutlist_csv
   bom_csv
   pdf
+  layout_dxf
 }
 
 enum ExportStatus {
@@ -41,17 +42,47 @@ enum ExportStatus {
 
 enum PlanCode {
   free
+  basic
   starter
   professional
   workshop
 }
 
+/// Mirrors the Razorpay subscription lifecycle; see apps/api/src/modules/billing/state.ts.
 enum SubscriptionStatus {
   active
-  pending
+  created
   past_due
   halted
   cancelled
+  authenticated
+  paused
+  expired
+}
+
+enum CheckoutStatus {
+  created
+  verified
+  activated
+  superseded
+  failed
+}
+
+enum WebhookStatus {
+  received
+  processed
+  ignored
+  failed
+}
+
+enum EmailStatus {
+  logged
+  accepted
+  delivered
+  delayed
+  bounced
+  complained
+  failed
 }
 
 enum InventoryReason {
@@ -75,6 +106,10 @@ model User {
   name            String
   passwordHash    String       @map("password_hash")
   emailVerifiedAt DateTime?    @map("email_verified_at")
+  /// Operator access to /admin. Granted only from the command line (scripts/grant-admin.ts).
+  platformAdmin   Boolean      @default(false) @map("platform_admin")
+  /// A suspended user cannot sign in; existing sessions stop working.
+  suspendedAt     DateTime?    @map("suspended_at")
   createdAt       DateTime     @default(now()) @map("created_at")
   memberships     Membership[]
   sessions        Session[]
@@ -111,9 +146,11 @@ model UserToken {
 // ---------- Tenancy ----------
 
 model Organization {
-  id        String   @id @default(uuid()) @db.Uuid
-  name      String
-  createdAt DateTime @default(now()) @map("created_at")
+  id          String    @id @default(uuid()) @db.Uuid
+  name        String
+  /// A suspended workspace is read-only to its members until an operator lifts it.
+  suspendedAt DateTime? @map("suspended_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
 
   memberships  Membership[]
   invites      Invite[]
@@ -121,6 +158,7 @@ model Organization {
   materials    Material[]
   subscription Subscription?
   auditLogs    AuditLog[]
+  checkouts    BillingCheckout[]
 
   @@map("organizations")
 }
@@ -325,6 +363,12 @@ model Subscription {
   providerSubId      String?            @unique @map("provider_sub_id")
   currentPeriodEnd   DateTime?          @map("current_period_end")
   cancelAtPeriodEnd  Boolean            @default(false) @map("cancel_at_period_end")
+  /// Plan the provider will switch to at the end of the cycle (scheduled downgrade).
+  scheduledPlan      PlanCode?          @map("scheduled_plan")
+  /// Set when a renewal charge fails; cleared by the next successful charge.
+  paymentFailedAt    DateTime?          @map("payment_failed_at")
+  /// Provider time of the newest event applied; older (out-of-order) events cannot move the status back.
+  lastEventAt        DateTime?          @map("last_event_at")
   updatedAt          DateTime           @updatedAt @map("updated_at")
   org                Organization       @relation(fields: [orgId], references: [id], onDelete: Cascade)
   invoices           Invoice[]
@@ -350,12 +394,59 @@ model Invoice {
 }
 
 model WebhookEvent {
-  id          String   @id // provider event id: processing the same event twice is a no-op
-  provider    String
-  type        String
-  receivedAt  DateTime @default(now()) @map("received_at")
+  id           String        @id // provider event id: processing the same event twice is a no-op
+  provider     String
+  /// Provider event name, e.g. subscription.charged.
+  type         String
+  status       WebhookStatus @default(received)
+  attempts     Int           @default(0)
+  error        String?
+  /// Verified raw payload, kept so failed events can be reprocessed.
+  payload      Json?
+  receivedAt   DateTime      @default(now()) @map("received_at")
+  processedAt  DateTime?     @map("processed_at")
 
+  @@index([status, receivedAt])
   @@map("webhook_events")
+}
+
+/// A paid-plan checkout: one provider subscription the customer may or may not complete.
+/// Entitlements change only when the provider confirms it (verified signature + API fetch, or webhook).
+model BillingCheckout {
+  id            String         @id @default(uuid()) @db.Uuid
+  orgId         String         @map("org_id") @db.Uuid
+  plan          PlanCode
+  provider      String
+  providerSubId String         @unique @map("provider_sub_id")
+  status        CheckoutStatus @default(created)
+  amountPaise   Int            @map("amount_paise")
+  createdBy     String         @map("created_by") @db.Uuid
+  error         String?
+  createdAt     DateTime       @default(now()) @map("created_at")
+  verifiedAt    DateTime?      @map("verified_at")
+  org           Organization   @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId, createdAt])
+  @@map("billing_checkouts")
+}
+
+/// Every transactional email the API asked a provider to send, with its delivery state.
+/// Never stores the body (it contains single-use links).
+model EmailMessage {
+  id                String      @id @default(uuid()) @db.Uuid
+  userId            String?     @map("user_id") @db.Uuid
+  toAddress         String      @map("to_address")
+  template          String
+  provider          String
+  providerMessageId String?     @unique @map("provider_message_id")
+  status            EmailStatus
+  error             String?
+  createdAt         DateTime    @default(now()) @map("created_at")
+  updatedAt         DateTime    @updatedAt @map("updated_at")
+
+  @@index([userId, template, createdAt])
+  @@index([createdAt])
+  @@map("email_messages")
 }
 
 // ---------- Audit ----------
@@ -373,4 +464,18 @@ model AuditLog {
 
   @@index([orgId, createdAt])
   @@map("audit_logs")
+}
+
+/// Operator actions from /admin (suspensions, webhook reprocessing). Append-only.
+model AdminAction {
+  id         BigInt   @id @default(autoincrement())
+  actorId    String   @map("actor_id") @db.Uuid
+  action     String
+  targetType String   @map("target_type")
+  targetId   String   @map("target_id")
+  reason     String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("admin_actions")
 }

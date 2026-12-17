@@ -1,9 +1,9 @@
 mod common;
 
 use common::*;
-use cutlist_engine::cabinet::build_cabinet;
-use cutlist_engine::types::*;
-use cutlist_engine::units::fmt_mm;
+use panelura_engine::cabinet::build_cabinet;
+use panelura_engine::types::*;
+use panelura_engine::units::fmt_mm;
 use std::collections::HashMap;
 
 fn build(f: impl FnOnce(&mut CabinetConfig)) -> CabinetResult {

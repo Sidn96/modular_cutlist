@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { PlanInput } from '@cutlist/contracts';
+import type { PlanInput } from '@panelura/contracts';
 
 const HISTORY_LIMIT = 100;
 

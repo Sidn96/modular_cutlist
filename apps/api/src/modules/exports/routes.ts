@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import type { ExportFormat as DbFormat } from '@prisma/client';
 import { z } from 'zod';
-import type { PlanInput } from '@cutlist/contracts';
+import { capNestLevel, exportCeiling, FAIR_USE, type Entitlements, type PlanInput } from '@panelura/contracts';
 import type { AppContext } from '../../context.js';
 import { withOrg } from '../../db.js';
 import { audit } from '../../lib/audit.js';
@@ -15,7 +15,16 @@ const FORMATS = {
   'cutlist.csv': { db: 'cutlist_csv', mime: 'text/csv; charset=utf-8', ext: 'cutlist.csv', needs: 'csvExport' },
   'bom.csv': { db: 'bom_csv', mime: 'text/csv; charset=utf-8', ext: 'bom.csv', needs: 'csvExport' },
   pdf: { db: 'pdf', mime: 'application/pdf', ext: 'manufacturing.pdf', needs: 'pdfExport' },
+  'layout.dxf': { db: 'layout_dxf', mime: 'application/dxf', ext: 'layout.dxf', needs: 'dxfExport' },
 } as const;
+
+/** Server-side gate for one export format. The client hides what is not allowed; this decides. */
+export function allowedFormat(ent: Entitlements, format: Format): string | null {
+  const need = FORMATS[format].needs;
+  if (need === 'dxfExport') return ent.dxfExport === 'none' ? 'DXF export is part of the Starter plan and above.' : null;
+  if (!ent[need]) return `${format === 'pdf' ? 'PDF' : 'CSV'} export is part of the Basic plan and above.`;
+  return null;
+}
 type Format = keyof typeof FORMATS;
 const formatByDb = Object.fromEntries(Object.entries(FORMATS).map(([k, v]) => [v.db, k])) as Record<DbFormat, Format>;
 
@@ -37,17 +46,26 @@ export async function exportRoutes(app: FastifyInstance, ctx: AppContext) {
       const a = requireRole(req, ['owner', 'admin', 'designer', 'workshop']);
       const spec = FORMATS[req.body.format];
       const ent = entitlementsOf(a);
-      if (!ent[spec.needs]) throw paymentRequired(`${req.body.format.toUpperCase()} export is not included in your plan.`);
+      const denied = allowedFormat(ent, req.body.format);
+      if (denied) throw paymentRequired(denied);
 
       const { project, rev } = await withOrg(ctx.prisma, a.orgId, async (tx) => {
         const project = await tx.project.findFirst({ where: { id: req.params.id, deletedAt: null } });
         if (!project) throw notFound('Project');
-        if (ent.monthlyExports !== null) {
-          const start = new Date();
-          start.setUTCDate(1);
-          start.setUTCHours(0, 0, 0, 0);
-          const used = await tx.export.count({ where: { createdAt: { gte: start }, status: 'ready' } });
-          if (used >= ent.monthlyExports) throw paymentRequired(`Your plan includes ${ent.monthlyExports} exports a month. Upgrade for unlimited exports.`);
+        const start = new Date();
+        start.setUTCDate(1);
+        start.setUTCHours(0, 0, 0, 0);
+        // Serialise limit checks per workspace so two parallel requests cannot both take the last slot.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`exports:${a.orgId}`}))`;
+        const used = await tx.export.count({ where: { createdAt: { gte: start }, status: 'ready' } });
+        if (used >= exportCeiling(ent)) {
+          throw paymentRequired(ent.monthlyExports === null
+            ? `Fair-use limit reached: ${FAIR_USE.monthlyExports} exports per workspace per month. Contact support if you need more.`
+            : 'Your plan does not include exports.');
+        }
+        if (req.body.format === 'layout.dxf' && ent.dxfExport === 'limited' && ent.dxfMonthlyLimit !== null) {
+          const dxf = await tx.export.count({ where: { createdAt: { gte: start }, status: 'ready', format: 'layout_dxf' } });
+          if (dxf >= ent.dxfMonthlyLimit) throw paymentRequired(`Your plan includes ${ent.dxfMonthlyLimit} DXF exports a month (used ${dxf}). Upgrade to Professional for unlimited DXF.`);
         }
         const number = req.body.revision ?? project.currentRevision;
         const rev = await tx.projectRevision.findUnique({ where: { projectId_number: { projectId: project.id, number } } });
@@ -55,7 +73,10 @@ export async function exportRoutes(app: FastifyInstance, ctx: AppContext) {
         return { project, rev };
       });
 
-      const inputs = rev.inputs as unknown as PlanInput;
+      const saved = rev.inputs as unknown as PlanInput;
+      // Nesting depth is a plan feature: cap whatever the saved design asks for.
+      const level = capNestLevel(saved.nest.level, ent.nestingLevel);
+      const inputs: PlanInput = { ...saved, nest: { ...saved.nest, level } };
       const planned = engine.plan(inputs);
       if (!planned.ok) {
         throw new AppError(422, 'invalid_design', 'This revision has design errors. Fix them before exporting.', planned.errors);
@@ -79,7 +100,7 @@ export async function exportRoutes(app: FastifyInstance, ctx: AppContext) {
         });
         const key = `org/${a.orgId}/projects/${project.id}/exports/${created.id}.${spec.ext}`;
         await ctx.storage.put(key, body, spec.mime);
-        await audit(tx, { orgId: a.orgId, actorId: a.userId, action: 'export.created', entity: 'export', entityId: created.id, detail: { format: req.body.format, revision: rev.number } });
+        await audit(tx, { orgId: a.orgId, actorId: a.userId, action: 'export.created', entity: 'export', entityId: created.id, detail: { format: req.body.format, revision: rev.number, nestingLevel: level } });
         return tx.export.update({ where: { id: created.id }, data: { storageKey: key } });
       });
 
@@ -87,6 +108,7 @@ export async function exportRoutes(app: FastifyInstance, ctx: AppContext) {
         id: record.id,
         format: req.body.format,
         revision: rev.number,
+        nestingLevel: level,
         engineVersion: record.engineVersion,
         byteSize: record.byteSize,
         downloadUrl: `/v1/exports/${record.id}/download`,

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import type { ProjectSummary } from '@cutlist/contracts';
+import type { ProjectSummary } from '@panelura/contracts';
 import { api, errorMessage } from '../../lib/api';
 import { Button, Card, ConfirmDialog, EmptyState, ErrorBanner, Field, PageLoader } from '../../components/common/ui';
 
@@ -59,14 +59,14 @@ export function ProjectsPage() {
         {items === null ? <PageLoader /> : items.length === 0 ? (
           <EmptyState title={archived ? 'No archived projects' : 'No projects yet'} body={archived ? 'Archived projects appear here.' : 'Create your first project above to design a cabinet and get its cut list.'} />
         ) : (
-          <ul className="divide-y divide-slate-100">
+          <ul className="divide-y divide-line">
             {items.map((p) => (
               <li key={p.id} className="flex items-center gap-3 py-2.5">
-                <Link to={`/app/projects/${p.id}`} className="flex-1 font-medium text-blue-700 hover:underline">{p.name}</Link>
-                <span className="text-xs text-slate-500">rev {p.currentRevision} · {new Date(p.updatedAt).toLocaleString()}</span>
+                <Link to={`/app/projects/${p.id}`} className="flex-1 font-medium text-accent2 hover:underline">{p.name}</Link>
+                <span className="text-xs text-muted">rev {p.currentRevision} · {new Date(p.updatedAt).toLocaleString()}</span>
                 <Button variant="ghost" onClick={() => act(async () => navigate(`/app/projects/${(await api<ProjectSummary>(`/v1/projects/${p.id}/duplicate`, { method: 'POST' })).id}`))}>Duplicate</Button>
                 <Button variant="ghost" onClick={() => act(() => api(`/v1/projects/${p.id}`, { method: 'PATCH', body: { archived: !p.archived } }))}>{p.archived ? 'Restore' : 'Archive'}</Button>
-                <Button variant="ghost" className="text-red-700" onClick={() => setToDelete(p)}>Delete</Button>
+                <Button variant="ghost" className="text-danger" onClick={() => setToDelete(p)}>Delete</Button>
               </li>
             ))}
           </ul>

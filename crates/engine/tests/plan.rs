@@ -1,8 +1,8 @@
 mod common;
 
 use common::*;
-use cutlist_engine::types::*;
-use cutlist_engine::{export_json, plan, plan_json};
+use panelura_engine::types::*;
+use panelura_engine::{export_json, plan, plan_json};
 
 fn input() -> PlanInput {
     PlanInput {

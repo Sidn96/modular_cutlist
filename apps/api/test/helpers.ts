@@ -10,8 +10,8 @@ import { createMailer } from '../src/lib/email.js';
 import { createStorage } from '../src/lib/storage.js';
 import type { PaymentProvider } from '../src/modules/billing/provider.js';
 
-const APP_DB = process.env.TEST_DATABASE_URL ?? 'postgresql://cutlist_app:cutlist_app@localhost:5433/cutlist_test';
-const OWNER_DB = process.env.TEST_DATABASE_URL_MIGRATE ?? 'postgresql://cutlist:cutlist@localhost:5433/cutlist_test';
+const APP_DB = process.env.TEST_DATABASE_URL ?? 'postgresql://panelura_app:panelura_app@localhost:5433/panelura_test';
+const OWNER_DB = process.env.TEST_DATABASE_URL_MIGRATE ?? 'postgresql://panelura:panelura@localhost:5433/panelura_test';
 
 export interface TestApp {
   app: FastifyInstance;
@@ -28,8 +28,9 @@ export async function makeApp(payments: PaymentProvider | null = null): Promise<
     DATABASE_URL: APP_DB,
     SESSION_SECRET: 'test-secret-test-secret-test-secret-123',
     STORAGE_DRIVER: 'local',
-    STORAGE_LOCAL_DIR: mkdtempSync(join(tmpdir(), 'cutlist-test-')),
+    STORAGE_LOCAL_DIR: mkdtempSync(join(tmpdir(), 'panelura-test-')),
     EMAIL_DRIVER: 'memory',
+    AUTH_RATE_LIMIT_PER_MIN: '10000',
   });
   const prisma = new PrismaClient({ datasourceUrl: APP_DB });
   const ctx: AppContext = { env, prisma, storage: createStorage(env), mailer: createMailer(env, () => {}), payments };
@@ -58,7 +59,7 @@ export class Client {
       method: method as 'GET',
       url,
       payload: body === undefined ? undefined : (body as object),
-      headers: { 'x-cutlist-csrf': '1', ...(this.cookie ? { cookie: this.cookie } : {}), ...headers },
+      headers: { 'x-panelura-csrf': '1', ...(this.cookie ? { cookie: this.cookie } : {}), ...headers },
     });
     const set = res.headers['set-cookie'];
     const sid = (Array.isArray(set) ? set : set ? [set] : []).find((c) => c.startsWith('sid='));
@@ -80,7 +81,7 @@ export class Client {
   }
 }
 
-export async function setPlan(t: TestApp, orgId: string, plan: 'free' | 'starter' | 'professional' | 'workshop', status = 'active') {
+export async function setPlan(t: TestApp, orgId: string, plan: 'free' | 'basic' | 'starter' | 'professional' | 'workshop', status = 'active') {
   await t.admin.subscription.update({ where: { orgId }, data: { plan, status: status as 'active' } });
 }
 

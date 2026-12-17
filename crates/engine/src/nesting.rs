@@ -8,7 +8,7 @@ use crate::error::{EngineResult, ValidationError};
 use crate::types::*;
 use crate::units::{fmt_mm, mm, Len};
 
-pub const NESTING_VERSION: &str = "guillotine-multistrategy-0.2.0";
+pub const NESTING_VERSION: &str = "guillotine-multistrategy-0.3.0";
 
 #[derive(Debug, Clone)]
 struct PartInstance {
@@ -154,7 +154,7 @@ pub fn nest_panels(
             continue;
         }
 
-        let open = best_packing(&parts, usable, kerf);
+        let open = best_packing(&parts, usable, kerf, cfg.level);
         let usable_area = ((l - 2 * trim) * (wd - 2 * trim)) as f64;
         for s in open {
             let placed: i64 = s.placements.iter().map(|p| p.w * p.h).sum();
@@ -197,13 +197,23 @@ pub fn nest_panels(
 /// Run every sort x fit x split combination in a fixed order and keep the packing
 /// with the fewest sheets; ties go to the packing that fills early sheets most
 /// (waste collects on the last sheet), then to the earlier strategy.
-fn best_packing(parts: &[PartInstance], usable: Rect, kerf: Len) -> Vec<OpenSheet> {
+fn best_packing(
+    parts: &[PartInstance],
+    usable: Rect,
+    kerf: Len,
+    level: NestLevel,
+) -> Vec<OpenSheet> {
+    let (sorts, fits, splits): (&[SortFn], &[FitRule], &[SplitRule]) = match level {
+        NestLevel::Basic => (&SORTS[..1], &FITS[..1], &SPLITS[..1]),
+        NestLevel::Standard => (&SORTS[..1], &FITS, &SPLITS),
+        NestLevel::Advanced => (&SORTS, &FITS, &SPLITS),
+    };
     let mut best: Option<(Vec<OpenSheet>, i128)> = None;
-    for sort in SORTS {
+    for sort in sorts {
         let mut ordered = parts.to_vec();
         ordered.sort_by(|a, b| sort(a, b).then_with(|| a.key.cmp(&b.key)));
-        for fit in FITS {
-            for split in SPLITS {
+        for &fit in fits {
+            for &split in splits {
                 let sheets = pack(&ordered, usable, kerf, fit, split);
                 let score: i128 = sheets
                     .iter()

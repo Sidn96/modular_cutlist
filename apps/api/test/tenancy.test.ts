@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import { withOrg } from '../src/db.js';
-import { Client, makeApp, type TestApp } from './helpers.js';
+import { Client, makeApp, setPlan, type TestApp } from './helpers.js';
 
 let t: TestApp;
 let a: Client;
@@ -14,7 +14,10 @@ beforeAll(async () => {
   a = new Client(t);
   b = new Client(t);
   aOrg = (await a.register('Asha', 'Workshop A')).me.org.id;
-  await b.register('Bilal', 'Workshop B');
+  const bOrg = (await b.register('Bilal', 'Workshop B')).me.org.id;
+  // Paid on both sides so plan gates do not mask the isolation checks.
+  await setPlan(t, aOrg, 'professional');
+  await setPlan(t, bOrg, 'professional');
   aProject = (await a.post('/v1/projects', { name: 'Secret kitchen' })).json().id;
 });
 afterAll(async () => t.close());
@@ -86,7 +89,7 @@ describe('tenant isolation (database row-level security)', () => {
   });
 
   it('the app role is not the table owner (so RLS cannot be skipped by ownership)', async () => {
-    const app = new PrismaClient({ datasourceUrl: process.env.TEST_DATABASE_URL ?? 'postgresql://cutlist_app:cutlist_app@localhost:5433/cutlist_test' });
+    const app = new PrismaClient({ datasourceUrl: process.env.TEST_DATABASE_URL ?? 'postgresql://panelura_app:panelura_app@localhost:5433/panelura_test' });
     const [row] = await app.$queryRaw<{ owner: boolean }[]>`SELECT tableowner = current_user AS owner FROM pg_tables WHERE tablename = 'projects'`;
     expect(row!.owner).toBe(false);
     await app.$disconnect();

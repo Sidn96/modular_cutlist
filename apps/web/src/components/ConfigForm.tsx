@@ -1,15 +1,19 @@
 import type { ReactNode } from 'react';
-import type { CabinetConfig, NestConfig, PlanInput, SheetMaterial, ValidationError } from '@cutlist/contracts';
+import { capNestLevel, NEST_LEVELS, type CabinetConfig, type NestLevel, type PlanInput, type SheetMaterial, type ValidationError } from '@panelura/contracts';
+
+type NumericNestKey = 'kerfMm' | 'trimMm' | 'minOffcutLengthMm' | 'minOffcutWidthMm';
 
 interface Props {
   inputs: PlanInput;
   materials: SheetMaterial[];
   errors: ValidationError[];
   readOnly?: boolean;
+  /** Highest nesting level the plan allows; omit to hide the control. */
+  allowedLevel?: NestLevel;
   onChange: (update: (i: PlanInput) => PlanInput) => void;
 }
 
-export function ConfigForm({ inputs, materials, errors, readOnly, onChange }: Props) {
+export function ConfigForm({ inputs, materials, errors, readOnly, allowedLevel, onChange }: Props) {
   const config = inputs.cabinet;
   const nest = inputs.nest;
   const errorFor = (field: string) => errors.filter((e) => e.field === field).map((e) => e.message).join(' ');
@@ -19,7 +23,7 @@ export function ConfigForm({ inputs, materials, errors, readOnly, onChange }: Pr
     <NumberField key={key} label={label} step={step} value={config[key] as number} error={errorFor(key)} disabled={readOnly}
       onChange={(v) => set(key, v as never)} />
   );
-  const nestNum = (key: keyof NestConfig, label: string) => (
+  const nestNum = (key: NumericNestKey, label: string) => (
     <NumberField key={key} label={label} step={0.5} value={nest[key]} error={errorFor(key)} disabled={readOnly}
       onChange={(v) => onChange((i) => ({ ...i, nest: { ...i.nest, [key]: v } }))} />
   );
@@ -98,6 +102,19 @@ export function ConfigForm({ inputs, materials, errors, readOnly, onChange }: Pr
         {nestNum('trimMm', 'Sheet edge trim (mm)')}
         {nestNum('minOffcutLengthMm', 'Keep offcuts longer than (mm)')}
         {nestNum('minOffcutWidthMm', 'and wider than (mm)')}
+        {allowedLevel && (
+          <div className="field">
+            <label htmlFor="nest-level">Nesting depth</label>
+            <select id="nest-level" value={capNestLevel(nest.level, allowedLevel)} disabled={readOnly}
+              onChange={(e) => onChange((i) => ({ ...i, nest: { ...i.nest, level: e.target.value as NestLevel } }))}>
+              {NEST_LEVELS.map((l) => (
+                <option key={l} value={l} disabled={capNestLevel(l, allowedLevel) !== l}>
+                  {{ basic: 'Basic: 1 strategy', standard: 'Optimized: 6 strategies', advanced: 'Advanced: 30 strategies' }[l]}{capNestLevel(l, allowedLevel) !== l ? ' (upgrade)' : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
       </Section>
     </form>
   );
@@ -147,6 +164,6 @@ function MaterialSelect({ label, value, options, error, onChange }: {
 export function nonFiniteErrors(inputs: PlanInput): ValidationError[] {
   const out: ValidationError[] = [];
   for (const [k, v] of Object.entries(inputs.cabinet)) if (typeof v === 'number' && !Number.isFinite(v)) out.push({ field: k, message: 'Enter a number.' });
-  for (const [k, v] of Object.entries(inputs.nest)) if (!Number.isFinite(v)) out.push({ field: k, message: 'Enter a number.' });
+  for (const [k, v] of Object.entries(inputs.nest)) if (typeof v === 'number' && !Number.isFinite(v)) out.push({ field: k, message: 'Enter a number.' });
   return out;
 }

@@ -31,12 +31,12 @@ END $$;
 -- Grants for the runtime role (created outside migrations; see docs/deployment/DEPLOYMENT.md).
 DO $$
 BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cutlist_app') THEN
-    GRANT USAGE ON SCHEMA public TO cutlist_app;
-    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO cutlist_app;
-    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO cutlist_app;
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'panelura_app') THEN
+    GRANT USAGE ON SCHEMA public TO panelura_app;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO panelura_app;
+    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO panelura_app;
     -- Ledgers are append-only for the application.
-    REVOKE UPDATE, DELETE ON audit_logs, inventory_txns FROM cutlist_app;
-    REVOKE ALL ON _prisma_migrations FROM cutlist_app;
+    REVOKE UPDATE, DELETE ON audit_logs, inventory_txns FROM panelura_app;
+    REVOKE ALL ON _prisma_migrations FROM panelura_app;
   END IF;
 END $$;

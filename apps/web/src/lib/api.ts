@@ -1,4 +1,4 @@
-import type { ApiErrorBody } from '@cutlist/contracts';
+import type { ApiErrorBody } from '@panelura/contracts';
 
 export class ApiError extends Error {
   constructor(
@@ -19,7 +19,7 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
       method: init.method ?? 'GET',
       credentials: 'same-origin',
       headers: {
-        'x-cutlist-csrf': '1',
+        'x-panelura-csrf': '1',
         ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
         ...init.headers,
       },

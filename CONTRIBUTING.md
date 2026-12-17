@@ -13,4 +13,4 @@
 - Secrets come from the environment only.
 
 ## Before opening a PR
-`cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && pnpm typecheck && pnpm test && pnpm --filter @cutlist/web build`. Add a decision record in `docs/decisions/` for any architectural choice.
+`cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings && pnpm typecheck && pnpm test && pnpm --filter @panelura/web build`. Add a decision record in `docs/decisions/` for any architectural choice.

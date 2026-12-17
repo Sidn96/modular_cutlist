@@ -1,11 +1,11 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { Role } from '@cutlist/contracts';
+import type { Role } from '@panelura/contracts';
 import type { AppContext } from '../context.js';
 import { withOrg } from '../db.js';
 import { sha256 } from '../lib/crypto.js';
 import { AppError, forbidden } from '../lib/errors.js';
-import { effectivePlan, PLANS } from '../lib/plans.js';
-import type { PlanCode } from '@cutlist/contracts';
+import { effectivePlan } from '../lib/plans.js';
+import { PLANS, type PlanCode } from '@panelura/contracts';
 
 export const SESSION_COOKIE = 'sid';
 export const SESSION_DAYS = 30;
@@ -16,6 +16,8 @@ export interface AuthContext {
   orgId: string;
   role: Role;
   plan: PlanCode;
+  /** Workspace suspended by an operator: read-only. */
+  orgSuspended: boolean;
 }
 
 declare module 'fastify' {
@@ -31,15 +33,18 @@ export function sessionResolver(ctx: AppContext) {
     const raw = req.cookies[SESSION_COOKIE];
     if (!raw) return;
     const id = sha256(raw);
-    const session = await ctx.prisma.session.findUnique({ where: { id } });
-    if (!session || session.expiresAt < new Date()) return;
+    const session = await ctx.prisma.session.findUnique({ where: { id }, include: { user: { select: { suspendedAt: true } } } });
+    if (!session || session.expiresAt < new Date() || session.user.suspendedAt) return;
 
     const found = await withOrg(ctx.prisma, session.orgId, async (tx) => {
       const membership = await tx.membership.findUnique({
         where: { orgId_userId: { orgId: session.orgId, userId: session.userId } },
       });
       const sub = await tx.subscription.findUnique({ where: { orgId: session.orgId } });
-      return membership ? { role: membership.role, plan: effectivePlan(sub?.plan ?? 'free', sub?.status ?? 'active') } : null;
+      const org = await tx.organization.findUnique({ where: { id: session.orgId }, select: { suspendedAt: true } });
+      return membership
+        ? { role: membership.role, plan: effectivePlan(sub?.plan ?? 'free', sub?.status ?? 'active'), orgSuspended: Boolean(org?.suspendedAt) }
+        : null;
     });
     if (!found) return;
 
@@ -50,7 +55,7 @@ export function sessionResolver(ctx: AppContext) {
         data: { lastSeenAt: new Date(), expiresAt: new Date(Date.now() + SESSION_DAYS * 86_400_000) },
       });
     }
-    req.auth = { sessionId: id, userId: session.userId, orgId: session.orgId, role: found.role, plan: found.plan };
+    req.auth = { sessionId: id, userId: session.userId, orgId: session.orgId, role: found.role, plan: found.plan, orgSuspended: found.orgSuspended };
   };
 }
 

@@ -98,7 +98,7 @@ describe('projects', () => {
   it('enforces the free plan project limit on the server', async () => {
     const fresh = new Client(t);
     await fresh.register('Free', 'Free shop');
-    for (let i = 0; i < 3; i++) expect((await fresh.post('/v1/projects', { name: `P${i}` })).statusCode).toBe(201);
+    expect((await fresh.post('/v1/projects', { name: 'P0' })).statusCode).toBe(201);
     const res = await fresh.post('/v1/projects', { name: 'one too many' });
     expect(res.statusCode).toBe(402);
     expect(res.json().error.code).toBe('plan_limit');

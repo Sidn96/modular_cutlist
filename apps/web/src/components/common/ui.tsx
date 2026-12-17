@@ -2,18 +2,20 @@ import { Component, useEffect, useRef, type ButtonHTMLAttributes, type InputHTML
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-blue-600 text-white hover:bg-blue-700 border-blue-600',
-  secondary: 'bg-white text-slate-800 hover:bg-slate-50 border-slate-300',
-  danger: 'bg-white text-red-700 hover:bg-red-50 border-red-300',
-  ghost: 'bg-transparent text-slate-700 hover:bg-slate-100 border-transparent',
+  primary: 'bg-accent text-white hover:bg-accent/85 border-accent shadow-[0_6px_24px_rgb(120_101_255/.25)]',
+  secondary: 'bg-elevated text-fg hover:bg-white/5 border-line',
+  danger: 'bg-transparent text-danger hover:bg-danger/10 border-danger/50',
+  ghost: 'bg-transparent text-muted hover:text-fg hover:bg-white/5 border-transparent',
 };
 
 export function Button({ variant = 'secondary', busy, className = '', children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; busy?: boolean }) {
   return (
     <button
+      type="button"
       {...rest}
       disabled={rest.disabled || busy}
-      className={`inline-flex items-center justify-center gap-2 rounded-md border px-3 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 ${VARIANTS[variant]} ${className}`}
+      aria-busy={busy || undefined}
+      className={`inline-flex items-center justify-center gap-2 rounded-lg border px-3.5 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-45 ${VARIANTS[variant]} ${className}`}
     >
       {busy && <Spinner small />}
       {children}
@@ -24,14 +26,14 @@ export function Button({ variant = 'secondary', busy, className = '', children, 
 export function Field({ label, error, hint, ...rest }: InputHTMLAttributes<HTMLInputElement> & { label: string; error?: string; hint?: string }) {
   return (
     <label className="block text-sm">
-      <span className="mb-1 block font-medium text-slate-700">{label}</span>
+      <span className="mb-1.5 block font-medium text-fg">{label}</span>
       <input
         {...rest}
         aria-invalid={Boolean(error)}
-        className={`w-full rounded-md border px-3 py-2 outline-none focus:ring-2 focus:ring-blue-500 ${error ? 'border-red-400 bg-red-50' : 'border-slate-300'}`}
+        className={`w-full rounded-lg border bg-bg px-3 py-2 text-fg placeholder:text-muted/60 outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/30 ${error ? 'border-danger/60 bg-danger/5' : 'border-line'}`}
       />
-      {hint && !error && <span className="mt-1 block text-xs text-slate-500">{hint}</span>}
-      {error && <span className="mt-1 block text-xs text-red-600">{error}</span>}
+      {hint && !error && <span className="mt-1 block text-xs text-muted">{hint}</span>}
+      {error && <span className="mt-1 block text-xs text-danger">{error}</span>}
     </label>
   );
 }
@@ -41,34 +43,39 @@ export function Spinner({ small }: { small?: boolean }) {
 }
 
 export function PageLoader() {
-  return <div className="flex h-64 items-center justify-center text-slate-400"><Spinner /></div>;
+  return <div className="flex h-64 items-center justify-center text-muted"><Spinner /></div>;
 }
 
 export function ErrorBanner({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div role="alert" className="flex items-center justify-between gap-4 rounded-md border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+    <div role="alert" className="flex items-center justify-between gap-4 rounded-lg border border-danger/40 bg-danger/10 px-4 py-3 text-sm text-danger">
       <span>{message}</span>
       {onRetry && <Button onClick={onRetry}>Try again</Button>}
     </div>
   );
 }
 
+export function Notice({ tone = 'info', children }: { tone?: 'info' | 'warning' | 'success'; children: ReactNode }) {
+  const c = { info: 'border-accent2/40 bg-accent2/10 text-accent2', warning: 'border-warning/40 bg-warning/10 text-warning', success: 'border-success/40 bg-success/10 text-success' }[tone];
+  return <div role="status" className={`rounded-lg border px-4 py-3 text-sm ${c}`}>{children}</div>;
+}
+
 export function EmptyState({ title, body, action }: { title: string; body: string; action?: ReactNode }) {
   return (
-    <div className="rounded-lg border border-dashed border-slate-300 bg-white p-10 text-center">
-      <h3 className="text-base font-semibold text-slate-800">{title}</h3>
-      <p className="mx-auto mt-1 max-w-md text-sm text-slate-500">{body}</p>
+    <div className="rounded-[14px] border border-dashed border-line bg-surface p-10 text-center">
+      <h3 className="text-base font-semibold text-fg">{title}</h3>
+      <p className="mx-auto mt-1 max-w-md text-sm text-muted">{body}</p>
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
 }
 
-export function Card({ title, actions, children }: { title?: string; actions?: ReactNode; children: ReactNode }) {
+export function Card({ title, actions, children, className = '' }: { title?: string; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className="rounded-lg border border-slate-200 bg-white">
+    <section className={`rounded-[14px] border border-line bg-surface ${className}`}>
       {(title || actions) && (
-        <header className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-          <h2 className="text-sm font-semibold text-slate-800">{title}</h2>
+        <header className="flex items-center justify-between border-b border-line px-4 py-3">
+          <h2 className="text-sm font-semibold text-fg">{title}</h2>
           <div className="flex gap-2">{actions}</div>
         </header>
       )}
@@ -77,8 +84,25 @@ export function Card({ title, actions, children }: { title?: string; actions?: R
   );
 }
 
-export function ConfirmDialog({ open, title, body, confirmLabel, danger, onConfirm, onCancel }: {
-  open: boolean; title: string; body: string; confirmLabel: string; danger?: boolean; onConfirm: () => void; onCancel: () => void;
+export function Badge({ tone = 'neutral', children }: { tone?: 'neutral' | 'accent' | 'success' | 'warning' | 'danger'; children: ReactNode }) {
+  const c = { neutral: 'border-line text-muted', accent: 'border-accent/50 text-accent bg-accent/10', success: 'border-success/40 text-success bg-success/10', warning: 'border-warning/40 text-warning bg-warning/10', danger: 'border-danger/40 text-danger bg-danger/10' }[tone];
+  return <span className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium ${c}`}>{children}</span>;
+}
+
+/** Shown where a feature is not in the current plan. The API enforces the same rule. */
+export function UpgradeCard({ title, body, plan }: { title: string; body: string; plan: string }) {
+  return (
+    <div className="m-6 rounded-[14px] border border-accent/40 bg-accent/5 p-6">
+      <p className="eyebrow">Available on {plan} and above</p>
+      <h3 className="mt-2 text-base font-semibold">{title}</h3>
+      <p className="mt-1 max-w-lg text-sm text-muted">{body}</p>
+      <a href="/app/billing" className="mt-4 inline-flex rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent/85">See plans</a>
+    </div>
+  );
+}
+
+export function ConfirmDialog({ open, title, body, confirmLabel, danger, busy, onConfirm, onCancel, children }: {
+  open: boolean; title: string; body: string; confirmLabel: string; danger?: boolean; busy?: boolean; onConfirm: () => void; onCancel: () => void; children?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -88,16 +112,31 @@ export function ConfirmDialog({ open, title, body, confirmLabel, danger, onConfi
     if (!open && d.open) d.close();
   }, [open]);
   return (
-    <dialog ref={ref} onCancel={onCancel} className="m-auto w-full max-w-md rounded-lg p-0 backdrop:bg-slate-900/40">
-      <div className="p-5">
+    <dialog ref={ref} onCancel={onCancel} className="m-auto w-full max-w-md rounded-[14px] p-0 backdrop:bg-black/60 backdrop:backdrop-blur-sm">
+      <div className="glass rounded-[14px] p-5">
         <h2 className="text-base font-semibold">{title}</h2>
-        <p className="mt-2 text-sm text-slate-600">{body}</p>
+        <p className="mt-2 text-sm text-muted">{body}</p>
+        {children}
         <div className="mt-5 flex justify-end gap-2">
           <Button onClick={onCancel}>Cancel</Button>
-          <Button variant={danger ? 'danger' : 'primary'} onClick={onConfirm}>{confirmLabel}</Button>
+          <Button variant={danger ? 'danger' : 'primary'} busy={busy} onClick={onConfirm}>{confirmLabel}</Button>
         </div>
       </div>
     </dialog>
+  );
+}
+
+export function Logo({ compact }: { compact?: boolean }) {
+  return (
+    <span className="inline-flex items-center gap-2.5">
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+        <defs><linearGradient id="oxg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#7865FF" /><stop offset="1" stopColor="#59C8FF" /></linearGradient></defs>
+        <rect x="2.5" y="2.5" width="19" height="19" rx="5" fill="none" stroke="url(#oxg)" strokeWidth="2" />
+        <path d="M7 12h10M12 7v10" stroke="url(#oxg)" strokeWidth="2" strokeLinecap="round" />
+      </svg>
+      <span className="brand-mark text-sm text-fg">PANELURA</span>
+      {!compact && <span className="sr-only">Design. Optimize. Manufacture.</span>}
+    </span>
   );
 }
 

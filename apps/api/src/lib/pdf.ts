@@ -1,5 +1,5 @@
 import PDFDocument from 'pdfkit';
-import { fmtMm, type PlanInput, type PlanOutput, type SheetLayout } from '@cutlist/contracts';
+import { fmtMm, type PlanInput, type PlanOutput, type SheetLayout } from '@panelura/contracts';
 
 interface PdfMeta {
   projectName: string;

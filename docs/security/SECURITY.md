@@ -7,7 +7,7 @@
 - Rate limits: 300 req/min/IP globally, 10/min on auth endpoints.
 
 ## CSRF
-Unsafe `/v1` requests must carry `x-cutlist-csrf: 1` (browsers cannot add custom headers cross-site without a CORS preflight, which only `APP_ORIGIN` passes). Webhooks are exempt and authenticated by HMAC instead.
+Unsafe `/v1` requests must carry `x-panelura-csrf: 1` (browsers cannot add custom headers cross-site without a CORS preflight, which only `APP_ORIGIN` passes). Webhooks are exempt and authenticated by HMAC instead.
 
 ## Authorisation
 Roles: owner > admin > designer > workshop. Checked on the server per route (`requireRole`). Plan limits are enforced on the server (`entitlementsOf`, HTTP 402 `plan_limit`); the UI only mirrors them.

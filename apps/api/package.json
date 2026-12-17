@@ -1,6 +1,6 @@
 {
-  "name": "@cutlist/api",
-  "version": "0.2.0",
+  "name": "@panelura/api",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -11,13 +11,15 @@
     "test": "vitest run",
     "db:migrate": "prisma migrate deploy",
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
-    "openapi": "tsx scripts/openapi.ts"
+    "openapi": "tsx scripts/openapi.ts",
+    "admin:grant": "tsx --env-file=.env scripts/grant-admin.ts",
+    "razorpay:plans": "tsx --env-file=.env scripts/razorpay-plans.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1191.0",
     "@aws-sdk/s3-request-presigner": "^3.1191.0",
-    "@cutlist/contracts": "workspace:*",
-    "@cutlist/engine-wasm": "workspace:*",
+    "@panelura/contracts": "workspace:*",
+    "@panelura/engine-wasm": "workspace:*",
     "@fastify/cookie": "^11.1.6",
     "@fastify/cors": "^11.4.3",
     "@fastify/helmet": "^13.2.1",
@@ -36,6 +38,7 @@
     "@types/node": "^26.6.12",
     "@types/nodemailer": "^8.0.2",
     "@types/pdfkit": "^0.17.7",
+    "dxf-parser": "^1",
     "prisma": "~6.19.3",
     "tsx": "^4.23.16",
     "typescript": "~5.9.3",

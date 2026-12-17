@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { FAIR_USE } from '@panelura/contracts';
 import { Client, makeApp, setPlan, type TestApp } from './helpers.js';
 
 let t: TestApp;
@@ -10,6 +11,7 @@ beforeAll(async () => {
   t = await makeApp();
   c = new Client(t);
   orgId = (await c.register()).me.org.id;
+  await setPlan(t, orgId, 'basic');
   projectId = (await c.post('/v1/projects', { name: 'Base 600' })).json().id;
 });
 afterAll(async () => t.close());
@@ -36,13 +38,18 @@ describe('exports', () => {
     expect(a.body).toContain('Total,,,7594.03');
   });
 
-  it('does not allow PDF on the free plan, even if the client asks', async () => {
-    const res = await c.post(`/v1/projects/${projectId}/exports`, { format: 'pdf' });
-    expect(res.statusCode).toBe(402);
+  it('does not allow any export on the free plan, even if the client asks', async () => {
+    const f = new Client(t);
+    await f.register('Free', 'Free shop');
+    const pid = (await f.post('/v1/projects', { name: 'F' })).json().id;
+    for (const format of ['pdf', 'cutlist.csv', 'bom.csv', 'layout.dxf']) {
+      const res = await f.post(`/v1/projects/${pid}/exports`, { format });
+      expect(res.statusCode, format).toBe(402);
+      expect(res.json().error.code).toBe('plan_limit');
+    }
   });
 
-  it('produces a deterministic multi-page PDF on Starter', async () => {
-    await setPlan(t, orgId, 'starter');
+  it('produces a deterministic multi-page PDF on Basic', async () => {
     const first = await c.get((await c.post(`/v1/projects/${projectId}/exports`, { format: 'pdf' })).json().downloadUrl);
     const second = await c.get((await c.post(`/v1/projects/${projectId}/exports`, { format: 'pdf' })).json().downloadUrl);
     expect(first.headers['content-type']).toBe('application/pdf');
@@ -70,11 +77,17 @@ describe('exports', () => {
     expect(list[0].downloadUrl).toMatch(/^\/v1\/exports\/.+\/download$/);
   });
 
-  it('enforces the free monthly export quota', async () => {
+  it('enforces the fair-use monthly export ceiling on paid plans', async () => {
     const f = new Client(t);
-    await f.register('Quota', 'Quota shop');
+    const { me } = await f.register('Quota', 'Quota shop');
+    await setPlan(t, me.org.id, 'workshop');
     const pid = (await f.post('/v1/projects', { name: 'Q' })).json().id;
-    for (let i = 0; i < 10; i++) expect((await f.post(`/v1/projects/${pid}/exports`, { format: 'cutlist.csv' })).statusCode).toBe(201);
-    expect((await f.post(`/v1/projects/${pid}/exports`, { format: 'cutlist.csv' })).statusCode).toBe(402);
+    const userId = me.user.id;
+    await t.admin.export.createMany({
+      data: Array.from({ length: FAIR_USE.monthlyExports }, () => ({ orgId: me.org.id, projectId: pid, revisionNumber: 1, format: 'cutlist_csv' as const, status: 'ready' as const, engineVersion: 'x', inputHash: 'x', createdBy: userId })),
+    });
+    const res = await f.post(`/v1/projects/${pid}/exports`, { format: 'cutlist.csv' });
+    expect(res.statusCode).toBe(402);
+    expect(res.json().error.message).toContain('Fair-use');
   });
 });

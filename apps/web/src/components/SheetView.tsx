@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import type { SheetLayout } from '@cutlist/contracts';
-import { fmtMm } from '@cutlist/contracts';
+import type { SheetLayout } from '@panelura/contracts';
+import { fmtMm } from '@panelura/contracts';
 
 export function SheetView({ sheets }: { sheets: SheetLayout[] }) {
   const [showCuts, setShowCuts] = useState(false);

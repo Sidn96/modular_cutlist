@@ -12,6 +12,7 @@ beforeAll(async () => {
   t = await makeApp();
   c = new Client(t);
   orgId = (await c.register()).me.org.id;
+  await setPlan(t, orgId, 'professional');
   plyId = (await c.get('/v1/materials')).json().find((m: { id: string }) => m.id === 'ply-18').dbId;
   p1 = (await c.post('/v1/projects', { name: 'Kitchen A' })).json().id;
   p2 = (await c.post('/v1/projects', { name: 'Kitchen B' })).json().id;
@@ -19,10 +20,13 @@ beforeAll(async () => {
 afterAll(async () => t.close());
 
 describe('inventory', () => {
-  it('is a Workshop plan feature, enforced on the server', async () => {
-    expect((await c.get('/v1/stock')).statusCode).toBe(402);
-    await setPlan(t, orgId, 'workshop');
+  it('gates stock changes by plan on the server (reading stays allowed)', async () => {
+    await setPlan(t, orgId, 'basic');
     expect((await c.get('/v1/stock')).statusCode).toBe(200);
+    expect((await c.post(`/v1/stock/${plyId}/transactions`, { delta: 1, reason: 'receive' })).statusCode).toBe(402);
+    await setPlan(t, orgId, 'starter');
+    expect((await c.post('/v1/offcuts', { materialId: plyId, lengthMm: 500, widthMm: 300 })).statusCode).toBe(402);
+    await setPlan(t, orgId, 'professional');
   });
 
   it('keeps a ledger and refuses to consume more than is in stock', async () => {

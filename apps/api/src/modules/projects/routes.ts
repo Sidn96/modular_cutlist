@@ -10,13 +10,14 @@ import {
   type ProjectDetail,
   type ProjectSummary,
   type RevisionSummary,
-} from '@cutlist/contracts';
+} from '@panelura/contracts';
 import type { AppContext } from '../../context.js';
 import { withOrg, withSystem, type Tx } from '../../db.js';
 import { audit } from '../../lib/audit.js';
 import { inputHash, randomToken, sha256 } from '../../lib/crypto.js';
 import { AppError, conflict, notFound, paymentRequired } from '../../lib/errors.js';
 import { entitlementsOf, requireAuth, requireRole, type AuthContext } from '../../plugins/auth.js';
+import { FAIR_USE, projectCeiling } from '@panelura/contracts';
 
 const idParams = z.object({ id: z.uuid() });
 const EDITORS = ['owner', 'admin', 'designer'] as const;
@@ -86,6 +87,18 @@ export async function appendRevision(
   return next;
 }
 
+/** Project limit (plan limit, or fair use on unlimited plans). Locked so parallel creates cannot overshoot. */
+async function assertProjectRoom(tx: Tx, a: AuthContext) {
+  const ent = entitlementsOf(a);
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`projects:${a.orgId}`}))`;
+  const count = await tx.project.count({ where: { deletedAt: null } });
+  if (count >= projectCeiling(ent)) {
+    throw paymentRequired(ent.maxProjects === null
+      ? `Fair-use limit reached: ${FAIR_USE.maxProjects} active projects per workspace. Delete old projects or contact support.`
+      : `Your plan allows ${ent.maxProjects} project${ent.maxProjects === 1 ? '' : 's'}. Delete one, or upgrade for more.`);
+  }
+}
+
 export async function projectRoutes(app: FastifyInstance, ctx: AppContext) {
   const r = app.withTypeProvider<ZodTypeProvider>();
   const tags = ['projects'];
@@ -113,10 +126,7 @@ export async function projectRoutes(app: FastifyInstance, ctx: AppContext) {
     const a = requireRole(req, [...EDITORS]);
     const inputs = req.body.inputs ?? defaultPlanInput();
     const project = await withOrg(ctx.prisma, a.orgId, async (tx) => {
-      const max = entitlementsOf(a).maxProjects;
-      if (max !== null && (await tx.project.count({ where: { deletedAt: null } })) >= max) {
-        throw paymentRequired(`Your plan allows ${max} projects. Archive or delete one, or upgrade.`);
-      }
+      await assertProjectRoom(tx, a);
       const p = await tx.project.create({ data: { orgId: a.orgId, name: req.body.name, createdBy: a.userId } });
       await appendRevision(tx, a, p.id, 0, inputs, 'named', 'Created');
       await audit(tx, { orgId: a.orgId, actorId: a.userId, action: 'project.created', entity: 'project', entityId: p.id });
@@ -205,10 +215,7 @@ export async function projectRoutes(app: FastifyInstance, ctx: AppContext) {
   r.post('/projects/:id/duplicate', { schema: { tags, params: idParams } }, async (req, reply) => {
     const a = requireRole(req, [...EDITORS]);
     const project = await withOrg(ctx.prisma, a.orgId, async (tx) => {
-      const max = entitlementsOf(a).maxProjects;
-      if (max !== null && (await tx.project.count({ where: { deletedAt: null } })) >= max) {
-        throw paymentRequired(`Your plan allows ${max} projects. Archive or delete one, or upgrade.`);
-      }
+      await assertProjectRoom(tx, a);
       const src = await liveProject(tx, req.params.id);
       const inputs = await currentInputs(tx, src.id, src.currentRevision);
       const p = await tx.project.create({ data: { orgId: a.orgId, name: `${src.name} (copy)`, createdBy: a.userId } });

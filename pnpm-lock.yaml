@@ -20,12 +20,6 @@ importers:
       '@aws-sdk/s3-request-presigner':
         specifier: ^3.1191.0
         version: 3.1191.0
-      '@cutlist/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@cutlist/engine-wasm':
-        specifier: workspace:*
-        version: link:../../packages/engine-wasm
       '@fastify/cookie':
         specifier: ^11.1.6
         version: 11.1.6
@@ -44,6 +38,12 @@ importers:
       '@fastify/swagger-ui':
         specifier: ^6.1.5
         version: 6.1.5
+      '@panelura/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@panelura/engine-wasm':
+        specifier: workspace:*
+        version: link:../../packages/engine-wasm
       '@prisma/client':
         specifier: ~6.19.3
         version: 6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3)
@@ -75,6 +75,9 @@ importers:
       '@types/pdfkit':
         specifier: ^0.17.7
         version: 0.17.7
+      dxf-parser:
+        specifier: ^1
+        version: 1.1.2
       prisma:
         specifier: ~6.19.3
         version: 6.19.3(typescript@5.9.3)
@@ -90,15 +93,18 @@ importers:
 
   apps/web:
     dependencies:
-      '@cutlist/contracts':
-        specifier: workspace:*
-        version: link:../../packages/contracts
-      '@cutlist/engine-wasm':
-        specifier: workspace:*
-        version: link:../../packages/engine-wasm
+      '@fontsource-variable/inter':
+        specifier: ^5.3.2
+        version: 5.3.2
       '@hookform/resolvers':
         specifier: ^7.0.21
         version: 7.0.21(@standard-schema/spec@1.1.0)(ajv-formats@3.0.1(ajv@8.20.0))(ajv@8.20.0)(react-hook-form@7.93.0(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)
+      '@panelura/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@panelura/engine-wasm':
+        specifier: workspace:*
+        version: link:../../packages/engine-wasm
       '@react-three/drei':
         specifier: ^10.7.9
         version: 10.7.9(@react-three/fiber@9.8.2(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.187.0))(@types/react@19.3.4)(@types/three@0.187.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(three@0.187.0)
@@ -490,6 +496,9 @@ packages:
 
   '@fastify/swagger@9.10.0':
     resolution: {integrity: sha512-29BHpYYAApaxRmdi/yFFmVNihO//RpNl2OkJmkAKsThioo/j4E110DwWDCzje75NlHS/n0YsbnJt7boJfJG4dA==}
+
+  '@fontsource-variable/inter@5.3.2':
+    resolution: {integrity: sha512-uCZvVMkXSHx/ZIfx4ahVFFH1iyI+Lm2utPI5X12NXXfoAjWBm50tC6N9clm5vBrAl0Fm0sa5Vrnr1qYGcEs67A==}
 
   '@hookform/resolvers@7.0.21':
     resolution: {integrity: sha512-QVKkPu7XL1a+OmTy6+83aDB2wKEO2/MZQtsleqImpQ396sGAPGg9TGnM2oz8H7FJhRdHIsMzpMAvZUAV+keWqg==}
@@ -1213,6 +1222,9 @@ packages:
   draco3d@1.5.9:
     resolution: {integrity: sha512-MqC0eAfW5gPATGY3GABIyFWpHwdDGAyewTdek5R/e+mhI9ZDUMKb2mTDkTMUW0+Vm7an+ThEMUop3+svS72Uug==}
 
+  dxf-parser@1.1.2:
+    resolution: {integrity: sha512-GPTumUvRkounlIazLIyJMmTWt+nlg+ksS0Hdm8jWvejmZKBTz6gvHTam76wRm4PQMma5sgKLThblQyeIJcH79Q==}
+
   effect@3.22.6:
     resolution: {integrity: sha512-9BPRUonaI5QXfm7Ce64XuNtLGuCnOnc/1WtNohCArIPm2MWI9B4X7H4rbcF1hGxRb7pC0l9+7qoftkOfW0zfeg==}
 
@@ -1489,6 +1501,10 @@ packages:
   linebreak@2.2.0:
     resolution: {integrity: sha512-9Unc1KSp/iHJ1coR/CXVTuu99AoEjsnYq3W1Yn1Vevlq+m3DETyvD2aBbZquzzAl5hzBhlUY1GG5z9bi6UiQBQ==}
     engines: {node: '>=20.17.0'}
+
+  loglevel@1.9.2:
+    resolution: {integrity: sha512-HgMmCqIJSAKqo68l0rS2AanEWfkxaZ5wNiEFb5ggm08lDs9Xl2KxBlX3PTcaD2chBM1gXAYf491/M2Rv8Jwayg==}
+    engines: {node: '>= 0.6.0'}
 
   lru-cache@11.6.0:
     resolution: {integrity: sha512-YkzBl7mf6lJnQyG73hQg/cP4ScPVne3glI5MWlBRdHawpugolNHSQE6hQQ98JhSLldiMpC0JC38DUgZsKqXrDQ==}
@@ -2452,6 +2468,8 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
+  '@fontsource-variable/inter@5.3.2': {}
+
   '@hookform/resolvers@7.0.21(@standard-schema/spec@1.1.0)(ajv-formats@3.0.1(ajv@8.20.0))(ajv@8.20.0)(react-hook-form@7.93.0(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)':
     dependencies:
       '@standard-schema/utils': 0.3.0
@@ -3020,6 +3038,10 @@ snapshots:
 
   draco3d@1.5.9: {}
 
+  dxf-parser@1.1.2:
+    dependencies:
+      loglevel: 1.9.2
+
   effect@3.22.6:
     dependencies:
       '@standard-schema/spec': 1.1.0
@@ -3332,6 +3354,8 @@ snapshots:
   linebreak@2.2.0:
     dependencies:
       unicode-trie: 3.0.0
+
+  loglevel@1.9.2: {}
 
   lru-cache@11.6.0: {}
 

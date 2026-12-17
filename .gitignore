@@ -13,3 +13,4 @@ test-results/
 apps/api/storage/
 *.tsbuildinfo
 .pgdata/
+backups/

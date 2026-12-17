@@ -1,64 +1,116 @@
+import type { PaidPlanCode } from '@panelura/contracts';
 import { hmacSha256Hex, safeEqualHex } from '../../lib/crypto.js';
 import { AppError } from '../../lib/errors.js';
-import type { BillingEvent, PaidPlan, PaymentProvider } from './provider.js';
+import type { BillingEvent, PaymentProvider, ProviderPlan, ProviderSubStatus, ProviderSubscription } from './provider.js';
 
 const API = 'https://api.razorpay.com/v1';
 
+/** Fields of the Razorpay subscription entity that Panelura reads. */
 interface RzpSubscription {
   id: string;
   plan_id: string;
+  status: ProviderSubStatus;
   current_end?: number | null;
-  notes?: Record<string, string>;
-  short_url?: string;
+  short_url?: string | null;
+  notes?: Record<string, string> | unknown[];
 }
 
 /**
- * Razorpay Subscriptions over its REST API. Not yet exercised against a live
- * Razorpay account: see docs/PROJECT_STATUS.md.
+ * Razorpay Subscriptions over the REST API, following https://razorpay.com/docs/api/payments/subscriptions/.
+ * Exercised here only against recorded payloads and a fake transport; see docs/RAZORPAY_SETUP.md
+ * for the test-mode verification that still has to be run with a real account.
  */
 export class RazorpayProvider implements PaymentProvider {
   readonly name = 'razorpay';
-  private readonly planByRzpId: Map<string, PaidPlan>;
+  readonly mode: 'test' | 'live';
+  private readonly planByRzpId: Map<string, PaidPlanCode>;
 
   constructor(
-    private readonly keyId: string,
+    readonly keyId: string,
     private readonly keySecret: string,
     private readonly webhookSecret: string,
-    private readonly planIds: Record<PaidPlan, string>,
+    private readonly planIds: Record<PaidPlanCode, string>,
     private readonly fetchImpl: typeof fetch = fetch,
   ) {
-    this.planByRzpId = new Map(Object.entries(planIds).map(([plan, id]) => [id, plan as PaidPlan]));
+    this.mode = keyId.startsWith('rzp_live_') ? 'live' : 'test';
+    this.planByRzpId = new Map(Object.entries(planIds).map(([plan, id]) => [id, plan as PaidPlanCode]));
+  }
+
+  planIdFor(plan: PaidPlanCode) {
+    return this.planIds[plan];
   }
 
   private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const res = await this.fetchImpl(`${API}${path}`, {
-      method,
-      headers: {
-        authorization: `Basic ${Buffer.from(`${this.keyId}:${this.keySecret}`).toString('base64')}`,
-        'content-type': 'application/json',
-      },
-      body: body ? JSON.stringify(body) : undefined,
-    });
+    let res: Response;
+    try {
+      res = await this.fetchImpl(`${API}${path}`, {
+        method,
+        headers: {
+          authorization: `Basic ${Buffer.from(`${this.keyId}:${this.keySecret}`).toString('base64')}`,
+          'content-type': 'application/json',
+        },
+        body: body ? JSON.stringify(body) : undefined,
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch (err) {
+      throw new AppError(502, 'payment_provider_unreachable', 'The payment provider could not be reached. Please try again.', (err as Error).name);
+    }
     if (!res.ok) {
       const text = await res.text();
-      throw new AppError(502, 'payment_provider_error', `Payment provider error (${res.status}).`, text.slice(0, 500));
+      let description = '';
+      try {
+        description = (JSON.parse(text) as { error?: { description?: string } }).error?.description ?? '';
+      } catch { /* not JSON */ }
+      throw new AppError(502, 'payment_provider_error', description || `Payment provider error (${res.status}).`, { status: res.status });
     }
     return (await res.json()) as T;
   }
 
-  async createSubscription({ orgId, plan }: { orgId: string; plan: PaidPlan; email: string }) {
-    const sub = await this.call<RzpSubscription>('POST', '/subscriptions', {
-      plan_id: this.planIds[plan],
-      total_count: 120, // monthly for up to 10 years; customer can cancel any time
-      customer_notify: 1,
-      notes: { org_id: orgId, plan },
-    });
-    if (!sub.short_url) throw new AppError(502, 'payment_provider_error', 'Payment provider did not return a checkout link.');
-    return { subscriptionId: sub.id, checkoutUrl: sub.short_url };
+  private toSub(s: RzpSubscription): ProviderSubscription {
+    return {
+      id: s.id,
+      planId: s.plan_id,
+      plan: this.planByRzpId.get(s.plan_id) ?? null,
+      status: s.status,
+      currentEnd: s.current_end ? new Date(s.current_end * 1000) : null,
+      shortUrl: s.short_url ?? null,
+      // Razorpay sends notes as [] when empty.
+      notes: s.notes && !Array.isArray(s.notes) ? (s.notes as Record<string, string>) : {},
+    };
   }
 
-  async cancelSubscription(subscriptionId: string, atPeriodEnd: boolean) {
-    await this.call('POST', `/subscriptions/${subscriptionId}/cancel`, { cancel_at_cycle_end: atPeriodEnd ? 1 : 0 });
+  async fetchPlan(planId: string): Promise<ProviderPlan> {
+    const p = await this.call<{ id: string; period: string; interval: number; item: { amount: number; currency: string } }>('GET', `/plans/${encodeURIComponent(planId)}`);
+    return { id: p.id, amountPaise: p.item.amount, currency: p.item.currency, period: p.period, interval: p.interval };
+  }
+
+  async createSubscription({ orgId, checkoutId, plan }: { orgId: string; checkoutId: string; plan: PaidPlanCode }) {
+    const sub = await this.call<RzpSubscription>('POST', '/subscriptions', {
+      plan_id: this.planIds[plan],
+      total_count: 120, // monthly for up to 10 years; the customer can cancel at any time
+      quantity: 1,
+      customer_notify: true,
+      notes: { org_id: orgId, checkout_id: checkoutId, plan },
+    });
+    return this.toSub(sub);
+  }
+
+  async fetchSubscription(id: string) {
+    return this.toSub(await this.call<RzpSubscription>('GET', `/subscriptions/${encodeURIComponent(id)}`));
+  }
+
+  async cancelSubscription(id: string, atCycleEnd: boolean) {
+    return this.toSub(await this.call<RzpSubscription>('POST', `/subscriptions/${encodeURIComponent(id)}/cancel`, { cancel_at_cycle_end: atCycleEnd }));
+  }
+
+  async changePlan(id: string, plan: PaidPlanCode, when: 'now' | 'cycle_end') {
+    // Razorpay refuses updates for subscriptions authorised by UPI or eMandate; the caller explains that.
+    return this.toSub(await this.call<RzpSubscription>('PATCH', `/subscriptions/${encodeURIComponent(id)}`, { plan_id: this.planIds[plan], schedule_change_at: when }));
+  }
+
+  verifyCheckoutSignature({ paymentId, subscriptionId, signature }: { paymentId: string; subscriptionId: string; signature: string }) {
+    // Documented formula: hmac_sha256(razorpay_payment_id + "|" + subscription_id, key_secret).
+    return safeEqualHex(hmacSha256Hex(this.keySecret, `${paymentId}|${subscriptionId}`), signature);
   }
 
   parseWebhook(rawBody: string, headers: Record<string, string | string[] | undefined>): BillingEvent {
@@ -68,35 +120,21 @@ export class RazorpayProvider implements PaymentProvider {
       throw new AppError(400, 'bad_signature', 'Webhook signature is not valid.');
     }
     if (!eventId) throw new AppError(400, 'missing_event_id', 'Webhook has no event id.');
-
-    const event = JSON.parse(rawBody) as {
-      event: string;
-      payload: { subscription?: { entity: RzpSubscription }; payment?: { entity: { id: string; amount: number } } };
-    };
-    const sub = event.payload.subscription?.entity;
-    if (!sub) return { kind: 'ignored', eventId };
-    const base = {
-      eventId,
-      subscriptionId: sub.id,
-      orgId: sub.notes?.org_id ?? null,
-      plan: this.planByRzpId.get(sub.plan_id) ?? null,
-      periodEnd: sub.current_end ? new Date(sub.current_end * 1000) : null,
-    };
-    const pay = event.payload.payment?.entity;
-    switch (event.event) {
-      case 'subscription.activated':
-        return { kind: 'activated', ...base, payment: null };
-      case 'subscription.charged':
-        return { kind: 'charged', ...base, payment: pay ? { id: pay.id, amountPaise: pay.amount } : null };
-      case 'subscription.pending':
-        return { kind: 'past_due', ...base, payment: null };
-      case 'subscription.halted':
-        return { kind: 'halted', ...base, payment: null };
-      case 'subscription.cancelled':
-      case 'subscription.completed':
-        return { kind: 'cancelled', ...base, payment: null };
-      default:
-        return { kind: 'ignored', eventId };
+    let event: { event: string; created_at?: number; payload?: { subscription?: { entity: RzpSubscription }; payment?: { entity: { id: string; amount: number } } } };
+    try {
+      event = JSON.parse(rawBody);
+    } catch {
+      throw new AppError(400, 'bad_payload', 'Webhook body is not JSON.');
     }
+    if (typeof event.event !== 'string') throw new AppError(400, 'bad_payload', 'Webhook has no event name.');
+    const sub = event.payload?.subscription?.entity;
+    const pay = event.payload?.payment?.entity;
+    return {
+      eventId,
+      name: event.event,
+      createdAt: event.created_at ? new Date(event.created_at * 1000) : new Date(),
+      subscription: sub ? this.toSub(sub) : null,
+      payment: pay ? { id: pay.id, amountPaise: pay.amount } : null,
+    };
   }
 }

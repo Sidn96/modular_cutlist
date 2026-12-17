@@ -14,7 +14,7 @@ import { CSRF_HEADER } from '../src/app.js';
 const env = loadEnv();
 if (env.NODE_ENV === 'production') throw new Error('Refusing to seed a production database.');
 
-const email = process.env.SEED_EMAIL ?? 'demo@cutlist.local';
+const email = process.env.SEED_EMAIL ?? 'demo@panelura.local';
 const password = process.env.SEED_PASSWORD ?? randomBytes(9).toString('base64url');
 const prisma = new PrismaClient();
 const owner = new PrismaClient({ datasourceUrl: process.env.DATABASE_URL_MIGRATE });

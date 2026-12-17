@@ -5,6 +5,7 @@
 pub mod bom;
 pub mod cabinet;
 pub mod csv;
+pub mod dxf;
 pub mod error;
 pub mod nesting;
 pub mod types;
@@ -58,7 +59,7 @@ struct ExportInput {
     format: String,
 }
 
-/// Build an export file (`cutlist.csv`, `bom.csv`) from plan inputs.
+/// Build an export file (`cutlist.csv`, `bom.csv`, `layout.dxf`) from plan inputs.
 pub fn export_json(input: &str) -> String {
     let result: EngineResult<String> = serde_json::from_str::<ExportInput>(input)
         .map_err(|e| vec![ValidationError::new("input", format!("Invalid input: {e}"))])
@@ -71,6 +72,7 @@ pub fn export_json(input: &str) -> String {
             match i.format.as_str() {
                 "cutlist.csv" => Ok(csv::cut_list_csv(&out.cabinet.panels, &materials)),
                 "bom.csv" => Ok(csv::bom_csv(&out.bom)),
+                "layout.dxf" => Ok(dxf::nest_dxf(&out.nest)),
                 other => Err(vec![ValidationError::new(
                     "format",
                     format!("Unknown export format \"{other}\"."),

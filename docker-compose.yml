@@ -4,13 +4,13 @@ services:
   postgres:
     image: postgres:17-alpine
     environment:
-      POSTGRES_USER: cutlist
-      POSTGRES_PASSWORD: cutlist
-      POSTGRES_DB: cutlist
+      POSTGRES_USER: panelura
+      POSTGRES_PASSWORD: panelura
+      POSTGRES_DB: panelura
     ports: ["127.0.0.1:5433:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U cutlist"]
+      test: ["CMD-SHELL", "pg_isready -U panelura"]
       interval: 3s
       retries: 20
 

@@ -23,15 +23,24 @@ import { projectRoutes } from './modules/projects/routes.js';
 import { exportRoutes } from './modules/exports/routes.js';
 import { billingRoutes } from './modules/billing/routes.js';
 import { inventoryRoutes } from './modules/inventory/routes.js';
+import { adminRoutes } from './modules/admin/routes.js';
+import { emailWebhookRoutes } from './modules/email/routes.js';
 import { engineVersion } from './lib/engine.js';
+import { randomUUID } from 'node:crypto';
 
-export const CSRF_HEADER = 'x-cutlist-csrf';
+export const CSRF_HEADER = 'x-panelura-csrf';
 
 export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   const app = Fastify({
     logger: ctx.env.NODE_ENV === 'test' ? false : { level: 'info', redact: ['req.headers.cookie', 'req.headers.authorization'] },
     bodyLimit: 1_048_576,
     trustProxy: true,
+    // Correlation id: honour a proxy-supplied id (bounded), otherwise generate one; echoed as x-request-id.
+    genReqId: (req) => {
+      const given = req.headers['x-request-id'];
+      return typeof given === 'string' && /^[A-Za-z0-9._-]{8,128}$/.test(given) ? given : randomUUID();
+    },
+    requestIdHeader: false,
   }).withTypeProvider<ZodTypeProvider>();
 
   app.setValidatorCompiler(validatorCompiler);
@@ -44,7 +53,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   await app.register(rateLimit, { max: 300, timeWindow: '1 minute' });
 
   await app.register(swagger, {
-    openapi: { info: { title: 'Cut-List Planner API', version: '1' }, servers: [{ url: '/' }] },
+    openapi: { info: { title: 'Panelura API', version: '1' }, servers: [{ url: '/' }] },
     transform: jsonSchemaTransform,
   });
   if (ctx.env.NODE_ENV !== 'production') await app.register(swaggerUi, { routePrefix: '/docs' });
@@ -57,7 +66,17 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       throw new AppError(403, 'csrf', 'Missing CSRF header.');
     }
   });
+  app.addHook('onSend', async (req, reply) => {
+    reply.header('x-request-id', req.id);
+  });
   app.addHook('preHandler', sessionResolver(ctx));
+  // Suspended workspaces are read-only (members can still sign out, switch workspace and see billing).
+  app.addHook('preHandler', async (req) => {
+    const unsafe = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+    if (unsafe && req.auth?.orgSuspended && !/^\/v1\/(auth|billing)\//.test(req.url)) {
+      throw new AppError(423, 'workspace_suspended', 'This workspace is suspended and read-only. Contact support.');
+    }
+  });
 
   app.setErrorHandler((err: FastifyError, req, reply) => {
     if (hasZodFastifySchemaValidationErrors(err)) {
@@ -75,7 +94,7 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
       return reply.status(err.statusCode).send({ error: { code: err.code ?? 'bad_request', message: err.message } });
     }
     req.log.error(err);
-    return reply.status(500).send({ error: { code: 'internal', message: 'Something went wrong on our side. Please try again.' } });
+    return reply.status(500).send({ error: { code: 'internal', message: 'Something went wrong on our side. Please try again.', requestId: req.id } });
   });
 
   app.get('/healthz', async () => ({ ok: true }));
@@ -92,6 +111,8 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
     await exportRoutes(v1, ctx);
     await billingRoutes(v1, ctx);
     await inventoryRoutes(v1, ctx);
+    await adminRoutes(v1, ctx);
+    await emailWebhookRoutes(v1, ctx);
   }, { prefix: '/v1' });
 
   return app;

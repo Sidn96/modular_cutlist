@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import init, { plan } from '@cutlist/engine-wasm/web';
+import init, { plan } from '@panelura/engine-wasm/web';
 import type { EngineRequest, EngineResponse } from './protocol';
 
 const ready = init();

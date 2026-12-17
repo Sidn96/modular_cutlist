@@ -1,6 +1,6 @@
 #![allow(dead_code)]
-use cutlist_engine::types::*;
-use cutlist_engine::units::mm;
+use panelura_engine::types::*;
+use panelura_engine::units::mm;
 
 pub fn material(
     id: &str,
@@ -86,6 +86,7 @@ pub fn nest_cfg() -> NestConfig {
         trim_mm: 10.0,
         min_offcut_length_mm: 300.0,
         min_offcut_width_mm: 100.0,
+        level: NestLevel::Advanced,
     }
 }
 

@@ -44,7 +44,12 @@ export interface NestConfig {
   trimMm: number;
   minOffcutLengthMm: number;
   minOffcutWidthMm: number;
+  /** Nesting search depth; omitted = advanced. The server caps it to the plan. */
+  level?: NestLevel;
 }
+
+export const NEST_LEVELS = ['basic', 'standard', 'advanced'] as const;
+export type NestLevel = (typeof NEST_LEVELS)[number];
 
 export interface PlanInput {
   contractVersion: number;
@@ -166,4 +171,4 @@ export interface ValidationError {
 
 export type EngineResult<T> = { ok: true; value: T } | { ok: false; errors: ValidationError[] };
 
-export type ExportFormat = 'cutlist.csv' | 'bom.csv';
+export type ExportFormat = 'cutlist.csv' | 'bom.csv' | 'layout.dxf';

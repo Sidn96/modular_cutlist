@@ -1,6 +1,6 @@
 [package]
-name = "cutlist-engine"
-version = "0.2.0"
+name = "panelura-engine"
+version = "0.3.0"
 edition = "2021"
 description = "Deterministic cabinet decomposition, sheet nesting and manufacturing outputs"
 license = "UNLICENSED"

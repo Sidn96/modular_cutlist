@@ -10,18 +10,18 @@ export LC_ALL="${LC_ALL:-en_US.UTF-8}"
 case "${1:-start}" in
   start)
     if [ ! -d "$DATA" ]; then
-      "$PGBIN/initdb" -D "$DATA" -U cutlist --auth=scram-sha-256 --pwfile=<(printf 'cutlist') -E UTF8 --locale=C >/dev/null
+      "$PGBIN/initdb" -D "$DATA" -U panelura --auth=scram-sha-256 --pwfile=<(printf 'panelura') -E UTF8 --locale=C >/dev/null
     fi
     "$PGBIN/pg_ctl" -D "$DATA" -o "-p $PORT -k /tmp -c listen_addresses=127.0.0.1" -l "$DATA/server.log" -w start
-    export PGPASSWORD=cutlist
-    "$PGBIN/psql" -h 127.0.0.1 -p $PORT -U cutlist -d postgres -v ON_ERROR_STOP=1 -q <<'SQL'
-SELECT 'CREATE DATABASE cutlist OWNER cutlist' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'cutlist')\gexec
-SELECT 'CREATE DATABASE cutlist_test OWNER cutlist' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'cutlist_test')\gexec
+    export PGPASSWORD=panelura
+    "$PGBIN/psql" -h 127.0.0.1 -p $PORT -U panelura -d postgres -v ON_ERROR_STOP=1 -q <<'SQL'
+SELECT 'CREATE DATABASE panelura OWNER panelura' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'panelura')\gexec
+SELECT 'CREATE DATABASE panelura_test OWNER panelura' WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'panelura_test')\gexec
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cutlist_app') THEN CREATE ROLE cutlist_app LOGIN PASSWORD 'cutlist_app'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'panelura_app') THEN CREATE ROLE panelura_app LOGIN PASSWORD 'panelura_app'; END IF;
 END $$;
-GRANT CONNECT ON DATABASE cutlist TO cutlist_app;
-GRANT CONNECT ON DATABASE cutlist_test TO cutlist_app;
+GRANT CONNECT ON DATABASE panelura TO panelura_app;
+GRANT CONNECT ON DATABASE panelura_test TO panelura_app;
 SQL
     echo "PostgreSQL running on 127.0.0.1:$PORT (local development credentials only)." ;;
   stop) "$PGBIN/pg_ctl" -D "$DATA" -w stop ;;

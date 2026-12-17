@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import type { Material } from '@prisma/client';
 import { z } from 'zod';
-import type { SheetMaterial } from '@cutlist/contracts';
+import type { SheetMaterial } from '@panelura/contracts';
 import type { AppContext } from '../../context.js';
 import { withOrg } from '../../db.js';
 import { audit } from '../../lib/audit.js';

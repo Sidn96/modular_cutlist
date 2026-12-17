@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { Edges, OrbitControls } from '@react-three/drei';
-import type { AssemblyBox, PanelRole } from '@cutlist/contracts';
-import { SCALE } from '@cutlist/contracts';
+import type { AssemblyBox, PanelRole } from '@panelura/contracts';
+import { SCALE } from '@panelura/contracts';
 
 const COLORS: Record<PanelRole, string> = {
   side: '#d9b98c',

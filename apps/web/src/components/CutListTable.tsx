@@ -1,5 +1,5 @@
-import type { Panel, SheetMaterial } from '@cutlist/contracts';
-import { fmtMm } from '@cutlist/contracts';
+import type { Panel, SheetMaterial } from '@panelura/contracts';
+import { fmtMm } from '@panelura/contracts';
 
 export function CutListTable({ panels, materials }: { panels: Panel[]; materials: SheetMaterial[] }) {
   return (

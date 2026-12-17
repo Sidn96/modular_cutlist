@@ -10,9 +10,12 @@ import { entitlementsOf, requireRole } from '../../plugins/auth.js';
 
 const STAFF = ['owner', 'admin', 'designer', 'workshop'] as const;
 
-function requireInventory(req: FastifyRequest) {
+/** Reading is always allowed (it is the workspace's own data, e.g. after a downgrade); changes need the plan. */
+function requireInventory(req: FastifyRequest, need: 'read' | 'basic' | 'full' = 'read') {
   const a = requireRole(req, [...STAFF]);
-  if (!entitlementsOf(a).inventory) throw paymentRequired('Inventory is part of the Workshop plan.');
+  const level = entitlementsOf(a).inventory;
+  if (need === 'basic' && level === 'none') throw paymentRequired('Stock tracking is part of the Starter plan and above.');
+  if (need === 'full' && level !== 'full') throw paymentRequired('Offcut tracking and reservations are part of the Professional plan and above.');
   return a;
 }
 
@@ -53,7 +56,7 @@ export async function inventoryRoutes(app: FastifyInstance, ctx: AppContext) {
       },
     },
     async (req, reply) => {
-      const a = requireInventory(req);
+      const a = requireInventory(req, 'basic');
       const { delta, reason, note, projectId } = req.body;
       if (reason === 'receive' && delta < 0) throw conflict('bad_delta', 'Received quantity must be positive.');
       if (reason === 'consume' && delta > 0) throw conflict('bad_delta', 'Consumed quantity must be negative.');
@@ -96,7 +99,7 @@ export async function inventoryRoutes(app: FastifyInstance, ctx: AppContext) {
     '/offcuts',
     { schema: { tags, body: z.object({ materialId: z.uuid(), lengthMm: z.number().positive().max(6000), widthMm: z.number().positive().max(3000), note: z.string().trim().max(300).optional() }) } },
     async (req, reply) => {
-      const a = requireInventory(req);
+      const a = requireInventory(req, 'full');
       const offcut = await withOrg(ctx.prisma, a.orgId, async (tx) => {
         if (!(await tx.material.findUnique({ where: { id: req.body.materialId } }))) throw notFound('Material');
         const o = await tx.offcut.create({ data: { orgId: a.orgId, ...req.body, note: req.body.note ?? null } });
@@ -109,7 +112,7 @@ export async function inventoryRoutes(app: FastifyInstance, ctx: AppContext) {
 
   /** One offcut, one project: the reservation's primary key is the offcut id. */
   r.post('/offcuts/:id/reserve', { schema: { tags, params: z.object({ id: z.uuid() }), body: z.object({ projectId: z.uuid() }) } }, async (req, reply) => {
-    const a = requireInventory(req);
+    const a = requireInventory(req, 'full');
     try {
       await withOrg(ctx.prisma, a.orgId, async (tx) => {
         const o = await tx.offcut.findUnique({ where: { id: req.params.id } });
@@ -132,7 +135,7 @@ export async function inventoryRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   r.delete('/offcuts/:id/reserve', { schema: { tags, params: z.object({ id: z.uuid() }) } }, async (req, reply) => {
-    const a = requireInventory(req);
+    const a = requireInventory(req, 'full');
     await withOrg(ctx.prisma, a.orgId, async (tx) => {
       const res = await tx.offcutReservation.findUnique({ where: { offcutId: req.params.id } });
       if (!res) throw notFound('Reservation');
@@ -144,7 +147,7 @@ export async function inventoryRoutes(app: FastifyInstance, ctx: AppContext) {
   });
 
   r.post('/offcuts/:id/consume', { schema: { tags, params: z.object({ id: z.uuid() }) } }, async (req, reply) => {
-    const a = requireInventory(req);
+    const a = requireInventory(req, 'full');
     await withOrg(ctx.prisma, a.orgId, async (tx) => {
       const moved = await tx.offcut.updateMany({ where: { id: req.params.id, status: { in: ['available', 'reserved'] } }, data: { status: 'consumed' } });
       if (moved.count === 0) throw conflict('offcut_unavailable', 'This offcut is already used or scrapped.');

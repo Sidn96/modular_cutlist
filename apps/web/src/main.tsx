@@ -13,10 +13,13 @@ import { TeamPage } from './features/team/TeamPage';
 import { BillingPage } from './features/billing/BillingPage';
 import { ProfilePage } from './features/profile/ProfilePage';
 import { SharedProjectPage } from './features/shared/SharedProjectPage';
+import { PricingPage } from './features/pricing/PricingPage';
+import { AdminPage } from './features/admin/AdminPage';
 import './styles.css';
 
 const router = createBrowserRouter([
   { path: '/', element: <LandingPage /> },
+  { path: '/pricing', element: <PricingPage /> },
   { path: '/login', element: <LoginPage /> },
   { path: '/register', element: <RegisterPage /> },
   { path: '/verify-email', element: <VerifyEmailPage /> },
@@ -35,6 +38,7 @@ const router = createBrowserRouter([
       { path: 'team', element: <TeamPage /> },
       { path: 'billing', element: <BillingPage /> },
       { path: 'profile', element: <ProfilePage /> },
+      { path: 'admin', element: <AdminPage /> },
     ],
   },
   { path: '*', element: <Navigate to="/" replace /> },

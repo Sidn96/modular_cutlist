@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultPlanInput } from '@cutlist/contracts';
+import { defaultPlanInput } from '@panelura/contracts';
 import type { EngineRequest, EngineResponse } from './protocol';
 import { EngineClient, type PlanResult } from './client';
 

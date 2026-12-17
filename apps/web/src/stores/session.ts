@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { Me } from '@cutlist/contracts';
+import type { Me } from '@panelura/contracts';
 import { api, ApiError } from '../lib/api';
 
 interface SessionState {

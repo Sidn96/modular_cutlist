@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { defaultPlanInput } from '@cutlist/contracts';
+import { defaultPlanInput } from '@panelura/contracts';
 import { useEditor } from './editor';
 
 const s = () => useEditor.getState();

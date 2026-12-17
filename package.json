@@ -1,5 +1,5 @@
 {
-  "name": "modular-cutlist",
+  "name": "panelura",
   "private": true,
   "version": "0.2.0",
   "packageManager": "pnpm@10.0.0",
@@ -13,10 +13,10 @@
     "typecheck": "pnpm -r typecheck",
     "test": "cargo test --workspace && pnpm -r test",
     "test:rust": "cargo test --workspace",
-    "test:e2e": "pnpm --filter @cutlist/web e2e",
+    "test:e2e": "pnpm --filter @panelura/web e2e",
     "db:up": "./scripts/db-init.sh",
-    "db:migrate": "pnpm --filter @cutlist/api db:migrate",
-    "db:seed": "pnpm --filter @cutlist/api db:seed",
+    "db:migrate": "pnpm --filter @panelura/api db:migrate",
+    "db:seed": "pnpm --filter @panelura/api db:seed",
     "audit": "pnpm audit --audit-level high && cargo audit"
   },
   "pnpm": {

@@ -1,5 +1,5 @@
 {
-  "name": "@cutlist/engine-wasm",
+  "name": "@panelura/engine-wasm",
   "version": "0.2.0",
   "private": true,
   "description": "Rust cut-list engine compiled to WebAssembly (built by `pnpm wasm` at the repo root)",

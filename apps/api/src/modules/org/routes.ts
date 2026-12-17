@@ -2,12 +2,15 @@ import type { FastifyInstance } from 'fastify';
 import type { ZodTypeProvider } from 'fastify-type-provider-zod';
 import argon2 from 'argon2';
 import { z } from 'zod';
-import { ROLES } from '@cutlist/contracts';
+import { ROLES } from '@panelura/contracts';
 import type { AppContext } from '../../context.js';
 import { withOrg, withSystem } from '../../db.js';
 import { audit } from '../../lib/audit.js';
 import { randomToken, sha256 } from '../../lib/crypto.js';
 import { AppError, conflict, notFound, paymentRequired } from '../../lib/errors.js';
+import { deliver } from '../../lib/mail.js';
+import { effectivePlan } from '../../lib/plans.js';
+import { PLANS } from '@panelura/contracts';
 import { entitlementsOf, requireAuth, requireRole } from '../../plugins/auth.js';
 import { hashPassword, startSession } from '../auth/routes.js';
 
@@ -54,12 +57,12 @@ export async function orgRoutes(app: FastifyInstance, ctx: AppContext) {
       await audit(tx, { orgId: a.orgId, actorId: a.userId, action: 'member.invited', entity: 'invite', detail: { email: req.body.email, role: req.body.role } });
     });
     const org = await withOrg(ctx.prisma, a.orgId, (tx) => tx.organization.findUniqueOrThrow({ where: { id: a.orgId } }));
-    await ctx.mailer.send({
-      to: req.body.email,
-      subject: `You're invited to ${org.name}`,
-      text: `You have been invited to join ${org.name} on Cut-List Planner.\n${ctx.env.APP_ORIGIN}/accept-invite?token=${token}\n\nThe link works for ${INVITE_DAYS} days.`,
+    const sent = await deliver(ctx, {
+      to: req.body.email, userId: null, template: 'invite',
+      data: { orgName: org.name, url: `${ctx.env.APP_ORIGIN}/accept-invite?token=${token}`, days: INVITE_DAYS },
     });
-    return reply.status(201).send({ ok: true });
+    // The invite exists either way; the UI tells the inviter whether the email went out.
+    return reply.status(201).send({ ok: true, email: sent.status });
   });
 
   // Public: accept an invite as a new user, or as an existing user by confirming their password.
@@ -71,6 +74,12 @@ export async function orgRoutes(app: FastifyInstance, ctx: AppContext) {
       const result = await withSystem(ctx.prisma, async (tx) => {
         const invite = await tx.invite.findUnique({ where: { id: sha256(token) } });
         if (!invite || invite.acceptedAt || invite.expiresAt < new Date()) throw new AppError(400, 'invalid_token', 'This invite is invalid or has expired.');
+        // Re-check the member limit: the plan may have changed since the invite was sent.
+        const sub = await tx.subscription.findUnique({ where: { orgId: invite.orgId } });
+        const max = PLANS[effectivePlan(sub?.plan ?? 'free', sub?.status ?? 'active')].entitlements.maxMembers;
+        if ((await tx.membership.count({ where: { orgId: invite.orgId } })) >= max) {
+          throw paymentRequired('This workspace has reached its member limit. Ask the owner to upgrade the plan.');
+        }
         let user = await tx.user.findUnique({ where: { email: invite.email } });
         if (user) {
           if (!(await argon2.verify(user.passwordHash, password))) throw new AppError(401, 'bad_credentials', 'Password is incorrect.');
