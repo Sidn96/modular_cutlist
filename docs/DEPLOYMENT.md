@@ -15,6 +15,9 @@ builds and its parts are tested individually, but it has not been run end to end
 Only ports 80/443 are public. Postgres and the API are reachable only on the compose network.
 
 ## First deploy (staging first, then production)
+Step-by-step for staging, with env templates, `scripts/deploy.sh` and the acceptance checklist: **STAGING.md**.
+The manual steps below are what `deploy.sh` automates.
+
 1. **Host**: a small VM (2 vCPU / 4 GB is enough to start), Docker + compose plugin, firewall allowing 22/80/443 only, SSH keys, unattended security updates.
 2. **DNS**: `A`/`AAAA` record for `SITE_ADDRESS` → host. Caddy obtains the certificate on first start.
 3. **Database**: managed Postgres 17 (preferred) or the compose service. Create the owner role (migrations) and `panelura_app`
@@ -32,11 +35,11 @@ Only ports 80/443 are public. Postgres and the API are reachable only on the com
 9. **Smoke test**: `/readyz`; register with a real inbox; verify email; create a project; export CSV/PDF/DXF on a paid
    test plan; subscribe with a Razorpay test card (staging); check Admin → Overview, Webhooks, Email log.
 10. **Operator**: from a checkout of the same release with `DATABASE_URL_MIGRATE` pointing at the database, run `pnpm --filter @panelura/api admin:grant you@domain` (the runtime image does not include operator scripts).
-11. Run the Playwright suite against staging: `PLAYWRIGHT_BASE_URL` is not yet wired; today the suite targets localhost (known gap).
+11. Run the Playwright suite against staging: Actions → **Staging end-to-end**, or `PLAYWRIGHT_BASE_URL=https://staging.panelura.com pnpm --filter @panelura/web e2e`.
 
 ## Releases
 - CI (`.github/workflows/ci.yml`) must be green: Rust fmt/clippy/tests, WASM build, typecheck, API + web tests, web build, dependency audit.
-- Take a backup, then `migrate` (forward-only), then `up -d` (rebuilds api/web). Migrations that drop or rename columns ship in two releases.
+- `scripts/deploy.sh staging|production` takes a backup, then migrates (forward-only), then `up -d`, then checks `/readyz`. Migrations that drop or rename columns ship in two releases.
 - Rollback: redeploy the previous image tag. A rollback across a migration needs a restore; avoid by keeping migrations additive.
 
 ## Monitoring (not yet set up — go-live blocker)

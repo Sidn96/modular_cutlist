@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router';
-import { capNestLevel, type PlanInput, type ProjectDetail, type SheetMaterial, type ValidationError } from '@panelura/contracts';
+import { cabinetsOf, capNestLevel, normalizePlanInput, projectMaterials, type PlanInput, type ProjectDetail, type SheetMaterial, type ValidationError } from '@panelura/contracts';
 import { api, ApiError, errorMessage } from '../../lib/api';
 import { EngineClient, type PlanResult } from '../../lib/engine/client';
 import { useEditor } from '../../stores/editor';
@@ -10,6 +10,7 @@ import { CutListTable } from '../../components/CutListTable';
 import { SheetView } from '../../components/SheetView';
 import { Button, ErrorBanner, PageLoader, Spinner, UpgradeCard } from '../../components/common/ui';
 import { BomTable, ExportsPanel, HistoryPanel, SharePanel } from './panels';
+import { CabinetBar } from './CabinetBar';
 
 const Viewport3D = lazy(() => import('../../components/Viewport3D').then((m) => ({ default: m.Viewport3D })));
 
@@ -29,12 +30,13 @@ export function EditorPage() {
   const [materials, setMaterials] = useState<SheetMaterial[]>([]);
   const [plan, setPlan] = useState<PlanResult | null>(null);
   const [tab, setTab] = useState<Tab>(me.entitlements.view3d ? '3d' : 'cutlist');
+  const [selected, setSelected] = useState(0);
 
   const load = useCallback(async () => {
     setLoadError(null);
     try {
       const [p, mats] = await Promise.all([api<ProjectDetail>(`/v1/projects/${id}`), api<SheetMaterial[]>('/v1/materials')]);
-      useEditor.getState().load(p);
+      useEditor.getState().load({ ...p, inputs: normalizePlanInput(p.inputs) });
       // Keep only engine fields; catalog-only ones (dbId, supplier) stay out of project inputs.
       setMaterials(mats.map(({ id: code, name, thicknessMm, sheetLengthMm, sheetWidthMm, hasGrain, pricePerSheet }) => ({ id: code, name, thicknessMm, sheetLengthMm, sheetWidthMm, hasGrain, pricePerSheet })));
     } catch (e) {
@@ -115,6 +117,8 @@ export function EditorPage() {
   const errors: ValidationError[] = clientErrors.length ? clientErrors : result && !result.ok ? result.errors : [];
   const out = result?.ok ? result.value : null;
   const inputs: PlanInput = ed.inputs;
+  const cabinetCount = cabinetsOf(inputs).length;
+  const sel = Math.min(selected, cabinetCount - 1);
 
   return (
     <div className="editor">
@@ -126,7 +130,8 @@ export function EditorPage() {
             <Button variant="ghost" disabled={!canEdit || ed.future.length === 0} onClick={ed.redo} title="Redo (Ctrl/⌘+Shift+Z)">Redo</Button>
           </div>
         </div>
-        <ConfigForm inputs={inputs} materials={materials} errors={errors} readOnly={!canEdit} allowedLevel={allowedLevel} onChange={ed.edit} />
+        <CabinetBar inputs={inputs} selected={sel} errors={errors} readOnly={!canEdit} onSelect={setSelected} onChange={ed.edit} />
+        <ConfigForm inputs={inputs} index={sel} materials={materials} errors={errors} readOnly={!canEdit} allowedLevel={allowedLevel} onChange={ed.edit} />
       </aside>
 
       <main>
@@ -149,7 +154,7 @@ export function EditorPage() {
 
         {errors.length > 0 && (
           <div className="errors" role="alert">
-            <strong>This cabinet can’t be built yet:</strong>
+            <strong>{cabinetCount > 1 ? 'This project' : 'This cabinet'} can’t be built yet:</strong>
             <ul>{errors.map((e, i) => <li key={i}>{e.message}</li>)}</ul>
           </div>
         )}
@@ -157,12 +162,12 @@ export function EditorPage() {
         <section className="panel">
           {tab === '3d' && !me.entitlements.view3d && <UpgradeCard plan="Basic" title="3D visualization" body="See the assembled cabinet in 3D, orbit around it and check panel positions before cutting. The cut list, sheet layouts and costs stay available on Free." />}
           {tab === '3d' && me.entitlements.view3d && (out ? <Suspense fallback={<PageLoader />}><Viewport3D boxes={out.cabinet.boxes} /></Suspense> : <Waiting errors={errors} />)}
-          {tab === 'cutlist' && (out ? <CutListTable panels={out.cabinet.panels} materials={[inputs.cabinet.carcassMaterial, inputs.cabinet.backMaterial]} /> : <Waiting errors={errors} />)}
+          {tab === 'cutlist' && (out ? <CutListTable panels={out.cabinet.panels} materials={projectMaterials(inputs)} /> : <Waiting errors={errors} />)}
           {tab === 'sheets' && (out ? <SheetView sheets={out.nest.sheets} /> : <Waiting errors={errors} />)}
-          {tab === 'bom' && (out ? <BomTable bom={out.bom} bandThicknessMm={inputs.cabinet.edgeBandThicknessMm} /> : <Waiting errors={errors} />)}
+          {tab === 'bom' && (out ? <BomTable bom={out.bom} bandThicknessMm={cabinetCount > 1 ? undefined : inputs.cabinet.edgeBandThicknessMm} /> : <Waiting errors={errors} />)}
           {tab === 'exports' && <ExportsPanel projectId={ed.projectId!} revision={ed.revision} me={me} dirty={ed.saveState !== 'saved'} valid={Boolean(out)} />}
           {tab === 'history' && <HistoryPanel projectId={ed.projectId!} revision={ed.revision} canEdit={canEdit} onRestored={load} />}
-          {tab === 'share' && <SharePanel projectId={ed.projectId!} />}
+          {tab === 'share' && <SharePanel projectId={ed.projectId!} projectName={ed.name} />}
         </section>
       </main>
     </div>

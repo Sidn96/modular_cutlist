@@ -12,7 +12,15 @@ const COLORS: Record<PanelRole, string> = {
   back: '#a98a62',
   door: '#efe3cf',
   plinth: '#8c7355',
+  partition: '#d9b98c',
+  drawerFront: '#efe3cf',
+  drawerSide: '#cfae80',
+  drawerEnd: '#cfae80',
+  drawerBottom: '#a98a62',
 };
+
+/** Fronts hide the interior; the "Doors" toggle hides them all. */
+const FRONTS: PanelRole[] = ['door', 'drawerFront'];
 
 /** Internal units (0.1 mm) to scene metres. */
 const S = 1 / (SCALE * 1000);
@@ -31,14 +39,14 @@ export function Viewport3D({ boxes }: { boxes: AssemblyBox[] }) {
     <div className="viewport">
       <div className="viewport-tools">
         <label><input type="checkbox" checked={exploded} onChange={(e) => setExploded(e.target.checked)} /> Exploded</label>
-        <label><input type="checkbox" checked={showDoors} onChange={(e) => setShowDoors(e.target.checked)} /> Doors</label>
+        <label><input type="checkbox" checked={showDoors} onChange={(e) => setShowDoors(e.target.checked)} /> Doors &amp; fronts</label>
         <span className="hint">Drag to orbit · scroll to zoom · right-drag to pan</span>
       </div>
       <Canvas camera={{ position: [span * 1.3, span * 0.9, span * 1.6], fov: 40 }}>
         <ambientLight intensity={0.7} />
         <directionalLight position={[2, 3, 2]} intensity={1.2} />
         <group position={[-centre[0] * S, -centre[1] * S, -centre[2] * S]}>
-          {boxes.filter((b) => showDoors || b.role !== 'door').map((b, i) => {
+          {boxes.filter((b) => showDoors || !FRONTS.includes(b.role)).map((b, i) => {
             const c = [b.x + b.sx / 2, b.y + b.sy / 2, b.z + b.sz / 2];
             const k = exploded ? 0.35 : 0;
             const pos: [number, number, number] = [
@@ -49,7 +57,7 @@ export function Viewport3D({ boxes }: { boxes: AssemblyBox[] }) {
             return (
               <mesh key={`${b.panelId}-${i}`} position={pos}>
                 <boxGeometry args={[b.sx * S, b.sy * S, b.sz * S]} />
-                <meshStandardMaterial color={COLORS[b.role]} transparent={b.role === 'door'} opacity={b.role === 'door' ? 0.85 : 1} />
+                <meshStandardMaterial color={COLORS[b.role]} transparent={FRONTS.includes(b.role)} opacity={FRONTS.includes(b.role) ? 0.85 : 1} />
                 <Edges color="#5a4632" />
               </mesh>
             );

@@ -96,10 +96,35 @@ pub fn bom_csv(bom: &Bom) -> String {
         fmt_paise(bom.edge_band_cost),
     ]);
     rows.push(vec![
-        "Total".into(),
+        "Sheet goods and banding".into(),
         String::new(),
         String::new(),
         fmt_paise(bom.total_cost),
+    ]);
+    for h in &bom.hardware {
+        let name = if h.spec.is_empty() {
+            h.name.clone()
+        } else {
+            format!("{} ({})", h.name, h.spec)
+        };
+        rows.push(vec![
+            name,
+            h.qty.to_string(),
+            h.unit.clone(),
+            fmt_paise(h.cost),
+        ]);
+    }
+    rows.push(vec![
+        "Hardware".into(),
+        String::new(),
+        String::new(),
+        fmt_paise(bom.hardware_cost),
+    ]);
+    rows.push(vec![
+        "Grand total".into(),
+        String::new(),
+        String::new(),
+        fmt_paise(bom.grand_total),
     ]);
     to_csv(&rows)
 }

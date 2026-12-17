@@ -61,9 +61,9 @@ export function ProjectsPage() {
         ) : (
           <ul className="divide-y divide-line">
             {items.map((p) => (
-              <li key={p.id} className="flex items-center gap-3 py-2.5">
-                <Link to={`/app/projects/${p.id}`} className="flex-1 font-medium text-accent2 hover:underline">{p.name}</Link>
-                <span className="text-xs text-muted">rev {p.currentRevision} · {new Date(p.updatedAt).toLocaleString()}</span>
+              <li key={p.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
+                <Link to={`/app/projects/${p.id}`} className="min-w-0 flex-1 basis-full truncate font-medium text-accent2 hover:underline sm:basis-auto">{p.name}</Link>
+                <span className="mr-auto text-xs text-muted sm:mr-0" title={`Revision ${p.currentRevision}`}>Edited {new Date(p.updatedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</span>
                 <Button variant="ghost" onClick={() => act(async () => navigate(`/app/projects/${(await api<ProjectSummary>(`/v1/projects/${p.id}/duplicate`, { method: 'POST' })).id}`))}>Duplicate</Button>
                 <Button variant="ghost" onClick={() => act(() => api(`/v1/projects/${p.id}`, { method: 'PATCH', body: { archived: !p.archived } }))}>{p.archived ? 'Restore' : 'Archive'}</Button>
                 <Button variant="ghost" className="text-danger" onClick={() => setToDelete(p)}>Delete</Button>

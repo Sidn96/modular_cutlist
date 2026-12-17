@@ -9,6 +9,7 @@ fn input() -> PlanInput {
         contract_version: CONTRACT_VERSION,
         cabinet: cabinet(),
         nest: nest_cfg(),
+        extra_cabinets: vec![],
     }
 }
 
@@ -65,8 +66,15 @@ fn cut_list_csv_export() {
 fn bom_csv_export() {
     let req = serde_json::json!({ "plan": input(), "format": "bom.csv" }).to_string();
     let out: serde_json::Value = serde_json::from_str(&export_json(&req)).unwrap();
-    assert!(out["value"]
-        .as_str()
-        .unwrap()
-        .ends_with("Total,,,7594.03\n"));
+    let csv = out["value"].as_str().unwrap();
+    // Sheet goods unchanged; hardware is listed and costed separately.
+    assert!(csv.contains("Sheet goods and banding,,,7594.03\n"));
+    assert!(
+        csv.contains("Concealed hinge (35 mm cup full overlay)")
+            || csv.contains("\"Concealed hinge (35 mm cup, full overlay)\",4,pcs,320.00\n")
+    );
+    assert!(csv.contains("Handle,2,pcs,120.00\n"));
+    assert!(csv.contains("Shelf pin (5 mm),4,pcs,8.00\n"));
+    assert!(csv.contains("Hardware,,,448.00\n"));
+    assert!(csv.ends_with("Grand total,,,8042.03\n"));
 }

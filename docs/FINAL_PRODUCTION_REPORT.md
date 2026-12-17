@@ -162,3 +162,19 @@ Evidence:
 - The infrastructure gates are also incomplete: no hosting, HTTPS, production database, backups or monitoring.
 
 Once the external items in L.1–L.9 are configured and the verification items in L.10–L.15 pass on staging, the expected status is GO-LIVE READY, with no further code changes anticipated beyond fixes those runs uncover.
+
+
+## Addendum — 2026-12-17 (weeks 1–6 work, engine 0.4.0)
+Built and verified locally: wardrobes (partitions, hanging rail), drawers (fronts, boxes, runners), wall/tall/drawer
+presets, hardware counts and costs (hinges by door height with cup positions), multi-cabinet projects nested together,
+automatic split of oversize backs, WhatsApp share, legal page drafts, staging env templates, `scripts/deploy.sh` with a
+pre-migration backup, Cloudflare Tunnel option, `PLAYWRIGHT_BASE_URL` and a staging E2E workflow. Fixed: CI could never
+pass (`pnpm -r test` failed on the test-less contracts package) and did not run on `development`; Caddy did not proxy
+`/readyz`, which would have hidden API outages from uptime checks.
+
+Checks after the final change: Rust fmt, clippy, 63 tests; WASM build; typecheck; contracts 7, API 132, web 27 tests;
+web build; `pnpm audit` clean; Playwright 2 passed, 1 skipped (Razorpay, needs test keys); browser check of the editor,
+3D, BOM, legal pages and share.
+
+**Decision unchanged: NOT READY FOR PRODUCTION.** Blockers 1–5 in KNOWN_ISSUES still stand: real Razorpay test-mode
+run, real email, hosting/backups, monitoring, and legal details/review/GST. They need the owner's accounts and a server.

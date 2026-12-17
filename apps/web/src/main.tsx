@@ -15,11 +15,17 @@ import { ProfilePage } from './features/profile/ProfilePage';
 import { SharedProjectPage } from './features/shared/SharedProjectPage';
 import { PricingPage } from './features/pricing/PricingPage';
 import { AdminPage } from './features/admin/AdminPage';
+import { ContactPage, PrivacyPage, RefundsPage, ShippingPage, TermsPage } from './features/legal/LegalPages';
 import './styles.css';
 
 const router = createBrowserRouter([
   { path: '/', element: <LandingPage /> },
   { path: '/pricing', element: <PricingPage /> },
+  { path: '/terms', element: <TermsPage /> },
+  { path: '/privacy', element: <PrivacyPage /> },
+  { path: '/refunds', element: <RefundsPage /> },
+  { path: '/shipping', element: <ShippingPage /> },
+  { path: '/contact', element: <ContactPage /> },
   { path: '/login', element: <LoginPage /> },
   { path: '/register', element: <RegisterPage /> },
   { path: '/verify-email', element: <VerifyEmailPage /> },

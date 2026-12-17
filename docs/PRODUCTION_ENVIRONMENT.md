@@ -29,6 +29,7 @@ selecting test-mode payments. Use separate databases, buckets, Razorpay webhooks
 | `DATABASE_URL_MIGRATE` | yes | yes | Owner role, used only by migrations and operator scripts |
 | `SESSION_SECRET` | yes, ≥32 random chars | yes | Signs cookies. `openssl rand -base64 48` |
 | `AUTH_RATE_LIMIT_PER_MIN` | no (10) | no | Per-IP limit on sign-in, register, reset |
+| `INVITE_ACCEPT_RATE_LIMIT_PER_MIN` | no (10) | no | Per-IP limit on accepting team invites |
 | `STORAGE_DRIVER=s3`, `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | yes | keys yes | Export files (private bucket; downloads are short-lived signed URLs) |
 | `EMAIL_DRIVER`, `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET` or `SMTP_URL`, `EMAIL_FROM` | yes | keys yes | See EMAIL_SETUP.md |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `RAZORPAY_PLAN_*` | yes | secret + webhook secret | See RAZORPAY_SETUP.md |

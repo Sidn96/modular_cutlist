@@ -68,7 +68,7 @@ export async function orgRoutes(app: FastifyInstance, ctx: AppContext) {
   // Public: accept an invite as a new user, or as an existing user by confirming their password.
   r.post(
     '/invites/accept',
-    { config: { rateLimit: { max: 10, timeWindow: '1 minute' } }, schema: { tags, body: z.object({ token: z.string().min(10), name: z.string().trim().min(1).max(80).optional(), password: z.string().min(1).max(200) }) } },
+    { config: { rateLimit: { max: ctx.env.INVITE_ACCEPT_RATE_LIMIT_PER_MIN, timeWindow: '1 minute' } }, schema: { tags, body: z.object({ token: z.string().min(10), name: z.string().trim().min(1).max(80).optional(), password: z.string().min(1).max(200) }) } },
     async (req, reply) => {
       const { token, name, password } = req.body;
       const result = await withSystem(ctx.prisma, async (tx) => {

@@ -46,7 +46,7 @@ body { background: var(--bg); }
 fieldset { border: none; border-bottom: 1px solid var(--border); padding: 10px 0 12px; margin: 0; }
 legend { font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .14em; color: var(--muted); padding: 0; margin-bottom: 6px; }
 .field { display: grid; grid-template-columns: 1fr 120px; align-items: center; gap: 2px 8px; margin: 6px 0; font-size: 13px; }
-.field select { grid-column: 1 / -1; }
+.field select, .field input[type="text"], .field input:not([type]), .field .err { grid-column: 1 / -1; }
 .field input, .field select { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font: inherit; background: var(--color-bg); color: var(--text); }
 .field input:focus, .field select:focus { border-color: var(--color-accent); outline: none; box-shadow: 0 0 0 2px rgb(120 101 255 / .3); }
 .field.invalid input { border-color: var(--danger); background: rgb(241 109 120 / .08); }
@@ -65,13 +65,16 @@ legend { font-weight: 600; font-size: 11px; text-transform: uppercase; letter-sp
 .viewport-tools { display: flex; gap: 14px; padding: 8px 12px; font-size: 13px; border-bottom: 1px solid var(--border); color: var(--muted); }
 .hint { color: var(--muted); margin-left: auto; }
 .table-wrap { padding: 12px; overflow-x: auto; }
-table { border-collapse: collapse; width: 100%; font-size: 13px; }
-th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
-th { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
-td.num { text-align: right; }
-td.strong { font-weight: 600; }
-td.small { font-size: 12px; color: var(--muted); white-space: normal; min-width: 220px; }
-tr.total td { font-weight: 700; border-top: 2px solid var(--color-muted); }
+/* Table defaults live in the base layer so Tailwind utilities (text-center, px-4, normal-case …) can override them. */
+@layer base {
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
+  td.num { text-align: right; }
+  td.strong { font-weight: 600; }
+  td.small { font-size: 12px; color: var(--muted); white-space: normal; min-width: 220px; }
+  tr.total td { font-weight: 700; border-top: 2px solid var(--color-muted); }
+}
 .note { font-size: 12px; color: var(--muted); }
 .empty { padding: 24px; color: var(--muted); }
 .sheets { padding: 12px; display: flex; flex-direction: column; gap: 18px; }

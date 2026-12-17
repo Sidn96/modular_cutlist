@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   defaultPlanInput,
   draftSaveSchema,
+  normalizePlanInput,
   projectCreateSchema,
   type PlanInput,
   type ProjectDetail,
@@ -42,7 +43,8 @@ async function liveProject(tx: Tx, id: string) {
 
 async function currentInputs(tx: Tx, projectId: string, revision: number): Promise<PlanInput> {
   const rev = await tx.projectRevision.findUniqueOrThrow({ where: { projectId_number: { projectId, number: revision } } });
-  return rev.inputs as unknown as PlanInput;
+  // Designs saved before newer cabinet fields existed come back with their defaults.
+  return normalizePlanInput(rev.inputs as unknown as PlanInput);
 }
 
 /**

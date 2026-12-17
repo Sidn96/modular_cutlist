@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { fmtRupees, PLANS, planRank, type PaidPlanCode, type PlanCode, type PlanDefinition } from '@panelura/contracts';
 import { api, errorMessage } from '../../lib/api';
 import { openCheckout } from '../../lib/razorpay';
 import { useSession } from '../../stores/session';
 import { Badge, Button, Card, ConfirmDialog, ErrorBanner, Notice, PageLoader } from '../../components/common/ui';
 import { ComparisonTable, PlanCards } from '../pricing/PricingTable';
+import { featureLines } from '../../lib/plans';
 
 interface Billing {
   configured: boolean;
@@ -117,7 +118,7 @@ export function BillingPage() {
   const wanted = params.get('plan') as PaidPlanCode | null;
 
   const action = (p: PlanDefinition) => {
-    if (p.code === b.effectivePlan) return <div className="rounded-lg border border-accent/50 py-2 text-center text-sm text-accent">Current plan</div>;
+    if (p.code === b.effectivePlan) return <div className="rounded-lg border border-accent/50 px-3.5 py-1.5 text-center text-sm font-medium text-accent">Current plan</div>;
     if (!owner) return <p className="text-center text-xs text-muted">Only the workspace owner can change plans.</p>;
     if (p.code === 'free') {
       return hasPaid && !b.cancelAtPeriodEnd ? <Button className="w-full" onClick={() => setPending({ kind: 'cancel' })}>Move to Free</Button> : null;
@@ -127,7 +128,7 @@ export function BillingPage() {
       if (b.status !== 'active' || b.cancelAtPeriodEnd) return null;
       return <Button className="w-full" variant={planRank(code) > planRank(b.plan) ? 'primary' : 'secondary'} onClick={() => setPending({ kind: 'change', plan: code })}>{planRank(code) > planRank(b.plan) ? 'Upgrade' : 'Downgrade'}</Button>;
     }
-    return <Button className="w-full" variant={wanted === code ? 'primary' : 'secondary'} busy={busy === code} disabled={!b.configured || busy !== null} onClick={() => subscribe(code)}>Choose {p.name}</Button>;
+    return <Button className="w-full" variant={wanted === code ? 'primary' : 'secondary'} busy={busy === code} disabled={!b.configured || busy !== null} title={b.configured ? undefined : 'Online payment is not set up on this server yet'} onClick={() => subscribe(code)}><span className="whitespace-nowrap">Choose {p.name}</span></Button>;
   };
 
   const target = pending?.kind === 'change' ? PLANS[pending.plan] : null;
@@ -139,6 +140,7 @@ export function BillingPage() {
         <div>
           <p className="eyebrow">Billing</p>
           <h1 className="mt-1 text-2xl font-semibold">Plan and payments</h1>
+          <p className="mt-1 text-xs text-muted">Monthly, cancel any time. <Link className="text-accent2 hover:underline" to="/refunds">Cancellation &amp; refund policy</Link> · <Link className="text-accent2 hover:underline" to="/terms">Terms</Link></p>
         </div>
         {b.mode === 'test' && <Badge tone="warning">Razorpay test mode: no real money moves</Badge>}
       </div>
@@ -163,21 +165,27 @@ export function BillingPage() {
             {b.plan !== 'free' && <Badge tone={statusTone}>{statusLabel}</Badge>}
             {b.effectivePlan !== 'free' && <span className="tnum text-sm text-muted">{fmtRupees(eff.pricePaise)} / month incl. GST</span>}
           </div>
-          <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
-            {b.plan !== 'free' && <><dt className="text-muted">{b.cancelAtPeriodEnd ? 'Ends on' : 'Renews on'}</dt><dd className="tnum sm:col-span-2">{date(b.currentPeriodEnd)}</dd></>}
-            {b.scheduledPlan && <><dt className="text-muted">Scheduled change</dt><dd className="sm:col-span-2">Moves to {PLANS[b.scheduledPlan].name} at the end of this period</dd></>}
-            {b.plan !== 'free' && b.effectivePlan === 'free' && <><dt className="text-muted">Previous plan</dt><dd className="sm:col-span-2">{PLANS[b.plan].name} ({statusLabel.toLowerCase()})</dd></>}
+          <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm empty:hidden">
+            {b.plan !== 'free' && b.currentPeriodEnd && <><dt className="text-muted">{b.cancelAtPeriodEnd ? 'Ends on' : 'Renews on'}</dt><dd className="tnum">{date(b.currentPeriodEnd)}</dd></>}
+            {b.scheduledPlan && <><dt className="text-muted">Scheduled change</dt><dd>Moves to {PLANS[b.scheduledPlan].name} at the end of this period</dd></>}
+            {b.plan !== 'free' && b.effectivePlan === 'free' && <><dt className="text-muted">Previous plan</dt><dd>{PLANS[b.plan].name} ({statusLabel.toLowerCase()})</dd></>}
           </dl>
+          <ul className="mt-4 flex flex-wrap gap-1.5 text-xs" aria-label="Included in your plan">
+            {featureLines(eff.entitlements).map((f) => <li key={f} className="rounded-md border border-line bg-bg px-2 py-1 text-muted"><span className="text-success" aria-hidden>✓ </span>{f}</li>)}
+          </ul>
+          {b.effectivePlan === 'free' && (
+            <p className="mt-3 text-sm text-muted">Need 3D and PDF/CSV exports? <span className="text-fg">Basic</span> adds them from {fmtRupees(PLANS.basic.pricePaise)} a month.</p>
+          )}
           {owner && hasPaid && b.status === 'active' && !b.cancelAtPeriodEnd && (
             <Button className="mt-4" variant="danger" onClick={() => setPending({ kind: 'cancel' })}>Cancel subscription</Button>
           )}
         </Card>
         <Card title="Usage this month">
           <dl className="tnum grid grid-cols-2 gap-y-2 text-sm">
-            <dt className="text-muted">Projects</dt><dd className="text-right">{b.usage.projects} / {eff.entitlements.maxProjects ?? '∞'}</dd>
+            <dt className="text-muted">Projects</dt><dd className="text-right">{b.usage.projects} / {eff.entitlements.maxProjects ?? 'unlimited'}</dd>
             <dt className="text-muted">Members</dt><dd className="text-right">{b.usage.members} / {eff.entitlements.maxMembers}</dd>
-            <dt className="text-muted">Exports</dt><dd className="text-right">{b.usage.exportsThisMonth}</dd>
-            <dt className="text-muted">DXF exports</dt><dd className="text-right">{b.usage.dxfThisMonth}{eff.entitlements.dxfMonthlyLimit ? ` / ${eff.entitlements.dxfMonthlyLimit}` : ''}</dd>
+            <dt className="text-muted">Exports</dt><dd className="text-right">{eff.entitlements.csvExport || eff.entitlements.pdfExport ? b.usage.exportsThisMonth : <span className="text-muted">Not on {eff.name}</span>}</dd>
+            <dt className="text-muted">DXF exports</dt><dd className="text-right">{eff.entitlements.dxfExport === 'none' ? <span className="text-muted">Not on {eff.name}</span> : `${b.usage.dxfThisMonth}${eff.entitlements.dxfMonthlyLimit ? ` / ${eff.entitlements.dxfMonthlyLimit}` : ''}`}</dd>
           </dl>
         </Card>
       </div>

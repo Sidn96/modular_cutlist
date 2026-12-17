@@ -17,7 +17,36 @@ mod wasm;
 use error::{EngineResult, ValidationError};
 use types::*;
 
-/// Cabinet → panels → nesting → BOM in one call.
+/// A project holds at most this many cabinets.
+pub const MAX_CABINETS: usize = 50;
+
+/// All sheet materials the cabinets use, one entry per id. Two cabinets that
+/// use the same id with different properties are an error: the nesting would
+/// otherwise cut both from one sheet type.
+pub fn project_materials(input: &PlanInput) -> EngineResult<Vec<SheetMaterial>> {
+    let mut out: Vec<SheetMaterial> = Vec::new();
+    for c in input.cabinets() {
+        for m in [&c.carcass_material, &c.back_material] {
+            match out.iter().find(|x| x.id == m.id) {
+                Some(x) if x != m => {
+                    return Err(vec![ValidationError::new(
+                        "material",
+                        format!(
+                            "Material \"{}\" has different sizes or prices in different cabinets: pick it again from the catalog.",
+                            m.id
+                        ),
+                    )])
+                }
+                Some(_) => {}
+                None => out.push(m.clone()),
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Cabinets → panels → nesting → BOM in one call. With more than one cabinet,
+/// error fields read `cabinets.<index>.<field>` and messages name the cabinet.
 pub fn plan(input: &PlanInput) -> EngineResult<PlanOutput> {
     if input.contract_version != CONTRACT_VERSION {
         return Err(vec![ValidationError::new(
@@ -28,13 +57,41 @@ pub fn plan(input: &PlanInput) -> EngineResult<PlanOutput> {
             ),
         )]);
     }
-    let cabinet = cabinet::build_cabinet(&input.cabinet)?;
-    let materials = [
-        input.cabinet.carcass_material.clone(),
-        input.cabinet.back_material.clone(),
-    ];
+    let configs: Vec<&CabinetConfig> = input.cabinets().collect();
+    if configs.len() > MAX_CABINETS {
+        return Err(vec![ValidationError::new(
+            "extraCabinets",
+            format!("A project can hold at most {MAX_CABINETS} cabinets."),
+        )]);
+    }
+    let multi = configs.len() > 1;
+    let mut errors = Vec::new();
+    let mut results = Vec::new();
+    for (i, c) in configs.iter().enumerate() {
+        match cabinet::build_cabinet(c) {
+            Ok(r) => results.push(r),
+            Err(es) if multi => errors.extend(es.into_iter().map(|e| {
+                ValidationError::new(
+                    format!("cabinets.{i}.{}", e.field),
+                    format!("Cabinet {} ({}): {}", i + 1, c.name, e.message),
+                )
+            })),
+            Err(es) => errors.extend(es),
+        }
+    }
+    if !errors.is_empty() {
+        return Err(errors);
+    }
+    let materials = project_materials(input)?;
+    // Edge band is priced per cabinet, each at its own rate.
+    let edge_band_cost = results
+        .iter()
+        .zip(&configs)
+        .map(|(r, c)| bom::edge_band_cost(r.edge_band_length, c.edge_band_price_per_meter))
+        .sum();
+    let cabinet = cabinet::combine(results, &configs);
     let nest = nesting::nest_panels(&cabinet.panels, &materials, &input.nest)?;
-    let bom = bom::compute_bom(&input.cabinet, &cabinet, &nest)?;
+    let bom = bom::compute_bom(&materials, &cabinet, &nest, edge_band_cost)?;
     Ok(PlanOutput {
         engine_version: ENGINE_VERSION.into(),
         contract_version: CONTRACT_VERSION,
@@ -65,10 +122,7 @@ pub fn export_json(input: &str) -> String {
         .map_err(|e| vec![ValidationError::new("input", format!("Invalid input: {e}"))])
         .and_then(|i| {
             let out = plan(&i.plan)?;
-            let materials = [
-                i.plan.cabinet.carcass_material.clone(),
-                i.plan.cabinet.back_material.clone(),
-            ];
+            let materials = project_materials(&i.plan)?;
             match i.format.as_str() {
                 "cutlist.csv" => Ok(csv::cut_list_csv(&out.cabinet.panels, &materials)),
                 "bom.csv" => Ok(csv::bom_csv(&out.bom)),

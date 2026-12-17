@@ -2,6 +2,13 @@ import { execFileSync } from 'node:child_process';
 import { expect, test, type Page } from '@playwright/test';
 
 const API_DIR = new URL('../../api/', import.meta.url).pathname;
+/**
+ * Locally the API logs emails instead of sending them. On a deployed site real mail goes out, so use
+ * Resend's test inbox (accepts everything, never bounces) to protect the sending domain's reputation.
+ */
+const testEmail = (tag: string) =>
+  process.env.PLAYWRIGHT_BASE_URL ? `delivered+e2e-${tag}-${Date.now()}@resend.dev` : `e2e-${tag}-${Date.now()}@example.test`;
+
 /** Arranges test state (see apps/api/scripts/e2e-set-plan.ts). Not a payment path. */
 const setPlan = (email: string, plan: string) =>
   execFileSync('pnpm', ['exec', 'tsx', '--env-file=.env', 'scripts/e2e-set-plan.ts', email, plan], { cwd: API_DIR, stdio: 'pipe' });
@@ -23,10 +30,10 @@ async function createProject(page: Page, name: string) {
 }
 
 test('Free: design, save, reopen, see cut list and sheets; exports and 3D are restricted', async ({ page }) => {
-  const email = `e2e-free-${Date.now()}@example.test`;
+  const email = testEmail('free');
   await register(page, email);
   // The banner reports what really happened to the verification email (dev server: written to the log).
-  await expect(page.getByRole('status').filter({ hasText: 'not configured' })).toBeVisible();
+  if (!process.env.PLAYWRIGHT_BASE_URL) await expect(page.getByRole('status').filter({ hasText: 'not configured' })).toBeVisible();
 
   await createProject(page, 'E2E base unit');
   await expect(page.getByRole('cell', { name: 'Side' })).toBeVisible();
@@ -60,7 +67,8 @@ test('Free: design, save, reopen, see cut list and sheets; exports and 3D are re
 });
 
 test('Basic entitlements: 3D, PDF and CSV available; DXF still restricted', async ({ page }) => {
-  const email = `e2e-basic-${Date.now()}@example.test`;
+  test.skip(Boolean(process.env.PLAYWRIGHT_BASE_URL), 'Sets the plan through the local database; on staging use a real test-mode subscription instead');
+  const email = testEmail('basic');
   await register(page, email);
   setPlan(email, 'basic');
   await page.reload();
@@ -91,7 +99,7 @@ test('Basic entitlements: 3D, PDF and CSV available; DXF still restricted', asyn
 // webhook reaching this machine). Without it this test cannot run and is reported as skipped.
 test('Razorpay test mode: subscribe to Basic through Checkout', async ({ page }) => {
   test.skip(process.env.E2E_RAZORPAY_TEST !== '1', 'Set E2E_RAZORPAY_TEST=1 with Razorpay test keys configured on the API');
-  const email = `e2e-pay-${Date.now()}@example.test`;
+  const email = testEmail('pay');
   await register(page, email);
   await page.goto('/app/billing');
   await page.getByRole('button', { name: 'Choose Basic' }).click();

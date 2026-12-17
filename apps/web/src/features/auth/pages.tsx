@@ -76,6 +76,9 @@ export function RegisterPage() {
         <Field label="Email" type="email" autoComplete="email" {...form.register('email')} error={err.email?.message} />
         <Field label="Password" type="password" autoComplete="new-password" hint="At least 10 characters." {...form.register('password')} error={err.password?.message} />
         <Button type="submit" variant="primary" className="w-full" busy={form.formState.isSubmitting}>Create workspace</Button>
+        <p className="text-center text-xs text-muted">
+          By creating a workspace you agree to the <Link className="text-accent2 hover:underline" to="/terms">Terms</Link> and <Link className="text-accent2 hover:underline" to="/privacy">Privacy Policy</Link>.
+        </p>
       </form>
     </AuthLayout>
   );

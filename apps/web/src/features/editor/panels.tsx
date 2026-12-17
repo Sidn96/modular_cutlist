@@ -3,7 +3,7 @@ import { fmtRupees, type Bom, type Me, type RevisionSummary } from '@panelura/co
 import { api, errorMessage } from '../../lib/api';
 import { Button, ErrorBanner, Spinner } from '../../components/common/ui';
 
-export function BomTable({ bom, bandThicknessMm }: { bom: Bom; bandThicknessMm: number }) {
+export function BomTable({ bom, bandThicknessMm }: { bom: Bom; bandThicknessMm?: number }) {
   return (
     <div className="table-wrap">
       <table>
@@ -19,14 +19,23 @@ export function BomTable({ bom, bandThicknessMm }: { bom: Bom; bandThicknessMm: 
             </tr>
           ))}
           <tr>
-            <td>Edge banding {bandThicknessMm} mm</td>
+            <td>Edge banding{bandThicknessMm !== undefined ? ` ${bandThicknessMm} mm` : ''}</td>
             <td className="num">{(bom.edgeBandLength / 10_000).toFixed(2)} m</td><td /><td />
             <td className="num">{fmtRupees(bom.edgeBandCost)}</td>
           </tr>
-          <tr className="total"><td>Total materials</td><td /><td /><td /><td className="num">{fmtRupees(bom.totalCost)}</td></tr>
+          <tr className="total"><td>Sheet goods and banding</td><td /><td /><td /><td className="num">{fmtRupees(bom.totalCost)}</td></tr>
+          {bom.hardware.map((h) => (
+            <tr key={`${h.kind}-${h.spec}-${h.unitCost}`}>
+              <td>{h.name}{h.spec ? <span className="text-muted"> · {h.spec}</span> : null}</td>
+              <td className="num">{h.qty} {h.qty === 1 ? h.unit.replace(/s$/, '') : h.unit}</td><td /><td className="num text-muted">{fmtRupees(h.unitCost)} each</td>
+              <td className="num">{fmtRupees(h.cost)}</td>
+            </tr>
+          ))}
+          {bom.hardware.length > 0 && <tr className="total"><td>Hardware</td><td /><td /><td /><td className="num">{fmtRupees(bom.hardwareCost)}</td></tr>}
+          <tr className="total"><td>Total</td><td /><td /><td /><td className="num">{fmtRupees(bom.grandTotal)}</td></tr>
         </tbody>
       </table>
-      <p className="note">Waste counts the whole sheets bought, including reusable offcuts. Hardware and labour are not included.</p>
+      <p className="note">Waste counts the whole sheets bought, including reusable offcuts. Hardware uses the prices set on each cabinet. Labour is not included.</p>
     </div>
   );
 }
@@ -144,7 +153,13 @@ export function HistoryPanel({ projectId, revision, canEdit, onRestored }: { pro
   );
 }
 
-export function SharePanel({ projectId }: { projectId: string }) {
+/** wa.me opens WhatsApp (app or web) with the message ready; the user picks the chat and sends. */
+export function whatsAppShareUrl(projectName: string, url: string): string {
+  return `https://wa.me/?text=${encodeURIComponent(`${projectName}: cut list, sheet layouts and costs (view only)\n${url}`)}`;
+}
+
+export function SharePanel({ projectId, projectName }: { projectId: string; projectName: string }) {
+  const [copied, setCopied] = useState(false);
   const [links, setLinks] = useState<{ id: string; expiresAt: string | null }[]>([]);
   const [created, setCreated] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -158,9 +173,21 @@ export function SharePanel({ projectId }: { projectId: string }) {
       {error && <ErrorBanner message={error} />}
       <p className="text-muted">Anyone with a share link can view this project read-only, without signing in. Links expire after 30 days and can be revoked.</p>
       <Button variant="primary" onClick={async () => {
-        try { setCreated((await api<{ url: string }>(`/v1/projects/${projectId}/share-links`, { method: 'POST', body: { expiresInDays: 30 } })).url); await load(); } catch (e) { setError(errorMessage(e)); }
+        try { setCopied(false); setCreated((await api<{ url: string }>(`/v1/projects/${projectId}/share-links`, { method: 'POST', body: { expiresInDays: 30 } })).url); await load(); } catch (e) { setError(errorMessage(e)); }
       }}>Create share link</Button>
-      {created && <p className="break-all rounded bg-bg p-2 font-mono text-xs">{created}<br /><span className="font-sans text-muted">Copy it now: it is shown only once.</span></p>}
+      {created && (
+        <div className="space-y-2 rounded bg-bg p-2">
+          <p className="break-all font-mono text-xs">{created}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button onClick={async () => {
+              try { await navigator.clipboard.writeText(created); setCopied(true); } catch { setError('Copy failed: select the link and copy it by hand.'); }
+            }}>{copied ? 'Copied' : 'Copy link'}</Button>
+            <a className="inline-flex items-center rounded-md border border-line px-3 py-1.5 text-sm hover:border-success hover:text-success"
+              href={whatsAppShareUrl(projectName, created)} target="_blank" rel="noopener noreferrer">Share on WhatsApp</a>
+          </div>
+          <p className="text-xs text-muted">The link is shown only once: copy or share it now.</p>
+        </div>
+      )}
       <ul className="divide-y divide-line">
         {links.map((l) => (
           <li key={l.id} className="flex items-center gap-3 py-1.5">

@@ -1,0 +1,28 @@
+name: Staging end-to-end
+# Run by hand after each staging deploy: Actions → Staging end-to-end → Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: Deployed site to test
+        default: https://staging.panelura.com
+        required: true
+permissions: { contents: read }
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile --filter @panelura/web...
+      - run: pnpm --filter @panelura/web exec playwright install --with-deps chromium
+      - name: Playwright against ${{ inputs.base_url }}
+        env:
+          PLAYWRIGHT_BASE_URL: ${{ inputs.base_url }}
+          PW_CHANNEL: chromium
+        run: pnpm --filter @panelura/web exec playwright test
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with: { name: playwright-traces, path: apps/web/test-results, retention-days: 7 }

@@ -2,14 +2,19 @@
 
 use crate::error::{EngineResult, ValidationError};
 use crate::types::*;
-use crate::units::{mm, rupees, Len};
+use crate::units::{mm, rupees, Len, Paise};
+
+/// Band length in 0.1 mm at a price per metre in rupees -> paise, rounded half up.
+pub fn edge_band_cost(length: Len, price_per_meter: f64) -> Paise {
+    (length * rupees(price_per_meter) + 5_000) / 10_000
+}
 
 pub fn compute_bom(
-    config: &CabinetConfig,
+    catalog: &[SheetMaterial],
     cabinet: &CabinetResult,
     nest: &NestResult,
+    edge_band_cost: Paise,
 ) -> EngineResult<Bom> {
-    let catalog = [&config.carcass_material, &config.back_material];
     let mut ids: Vec<&str> = cabinet
         .panels
         .iter()
@@ -55,14 +60,16 @@ pub fn compute_bom(
     }
 
     let edge_band_length: Len = cabinet.edge_band_length;
-    // length is in 0.1 mm; price per metre in paise -> cost = len / 10_000 * price, rounded half up.
-    let price = rupees(config.edge_band_price_per_meter);
-    let edge_band_cost = (edge_band_length * price + 5_000) / 10_000;
     let total_cost = materials.iter().map(|m| m.cost).sum::<i64>() + edge_band_cost;
+    let hardware = cabinet.hardware.clone();
+    let hardware_cost: Paise = hardware.iter().map(|h| h.cost).sum();
     Ok(Bom {
         materials,
         edge_band_length,
         edge_band_cost,
         total_cost,
+        hardware,
+        hardware_cost,
+        grand_total: total_cost + hardware_cost,
     })
 }

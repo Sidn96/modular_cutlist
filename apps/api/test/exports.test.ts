@@ -35,7 +35,8 @@ describe('exports', () => {
     const a = await c.get((await c.post(`/v1/projects/${projectId}/exports`, { format: 'bom.csv' })).json().downloadUrl);
     const b = await c.get((await c.post(`/v1/projects/${projectId}/exports`, { format: 'bom.csv' })).json().downloadUrl);
     expect(a.body).toBe(b.body);
-    expect(a.body).toContain('Total,,,7594.03');
+    expect(a.body).toContain('Sheet goods and banding,,,7594.03');
+    expect(a.body).toContain('Grand total,,,8042.03');
   });
 
   it('does not allow any export on the free plan, even if the client asks', async () => {

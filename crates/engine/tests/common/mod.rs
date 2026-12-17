@@ -77,6 +77,12 @@ pub fn cabinet() -> CabinetConfig {
         edge_band_price_per_meter: 12.0,
         carcass_material: ply18(),
         back_material: ply8(),
+        partition_count: 0.0,
+        hanging_rail: false,
+        drawer_count: 0.0,
+        drawer_front_height_mm: 150.0,
+        drawer_side_clearance_mm: 12.5,
+        hardware: HardwarePrices::default(),
     }
 }
 

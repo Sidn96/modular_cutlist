@@ -9,6 +9,8 @@ const schema = z.object({
   PORT: z.coerce.number().int().default(4000),
   /** Per-IP limit for sign-up, sign-in and email-sending endpoints. */
   AUTH_RATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).default(10),
+  /** Per-IP limit on accepting team invites (the token is the secret, so keep it low). */
+  INVITE_ACCEPT_RATE_LIMIT_PER_MIN: z.coerce.number().int().min(1).default(10),
   APP_ORIGIN: z.url(),
   DATABASE_URL: z.string().min(1),
   SESSION_SECRET: z.string().min(32, 'SESSION_SECRET must be at least 32 characters'),

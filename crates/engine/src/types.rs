@@ -64,6 +64,81 @@ pub struct CabinetConfig {
 
     pub carcass_material: SheetMaterial,
     pub back_material: SheetMaterial,
+
+    // Fields below were added after contract 1 shipped. Missing in older saved
+    // designs = the defaults, which reproduce the original base cabinet.
+    /// Vertical dividers between top and bottom, splitting the interior into bays.
+    #[serde(default)]
+    pub partition_count: f64,
+    /// Clothes rail in the left bay (which then has no shelves).
+    #[serde(default)]
+    pub hanging_rail: bool,
+    #[serde(default)]
+    pub drawer_count: f64,
+    /// Height of each drawer front when doors sit below the drawers. Ignored
+    /// for a full drawer stack (no doors), where fronts share the height.
+    #[serde(default = "default_drawer_front_height")]
+    pub drawer_front_height_mm: f64,
+    /// Space for the runner on each side of a drawer box.
+    #[serde(default = "default_runner_clearance")]
+    pub drawer_side_clearance_mm: f64,
+    #[serde(default)]
+    pub hardware: HardwarePrices,
+}
+
+fn default_drawer_front_height() -> f64 {
+    150.0
+}
+fn default_runner_clearance() -> f64 {
+    12.5
+}
+
+/// Unit prices in rupees. Defaults are illustrative, not supplier quotes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct HardwarePrices {
+    pub hinge: f64,
+    pub drawer_runner_pair: f64,
+    pub handle: f64,
+    pub shelf_support: f64,
+    pub hanging_rail_per_meter: f64,
+}
+
+impl Default for HardwarePrices {
+    fn default() -> Self {
+        Self {
+            hinge: 80.0,
+            drawer_runner_pair: 350.0,
+            handle: 60.0,
+            shelf_support: 2.0,
+            hanging_rail_per_meter: 150.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HardwareKind {
+    Hinge,
+    DrawerRunner,
+    Handle,
+    ShelfSupport,
+    HangingRail,
+}
+
+/// Bought-in hardware for the design. `spec` separates sizes of one kind
+/// (runner length, rail length).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HardwareLine {
+    pub kind: HardwareKind,
+    pub name: String,
+    pub spec: String,
+    pub qty: i64,
+    /// "pcs" or "pairs".
+    pub unit: String,
+    pub unit_cost: Paise,
+    pub cost: Paise,
 }
 
 /// L edges run along the panel length (banding them changes the width);
@@ -92,6 +167,12 @@ pub enum PanelRole {
     Shelf,
     Door,
     Plinth,
+    Partition,
+    DrawerFront,
+    DrawerSide,
+    /// Front and back of the drawer box, between the drawer sides.
+    DrawerEnd,
+    DrawerBottom,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -142,6 +223,7 @@ pub struct CabinetResult {
     pub panels: Vec<Panel>,
     pub boxes: Vec<AssemblyBox>,
     pub edge_band_length: Len,
+    pub hardware: Vec<HardwareLine>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -256,7 +338,12 @@ pub struct Bom {
     pub materials: Vec<BomMaterialLine>,
     pub edge_band_length: Len,
     pub edge_band_cost: Paise,
+    /// Sheet goods and edge banding.
     pub total_cost: Paise,
+    pub hardware: Vec<HardwareLine>,
+    pub hardware_cost: Paise,
+    /// total_cost + hardware_cost.
+    pub grand_total: Paise,
 }
 
 /// Everything derived from one cabinet + cutting setup, in one call.
@@ -266,6 +353,16 @@ pub struct PlanInput {
     pub contract_version: u32,
     pub cabinet: CabinetConfig,
     pub nest: NestConfig,
+    /// More cabinets in the same project, planned and nested together with
+    /// `cabinet`. Missing in older saved designs = none.
+    #[serde(default)]
+    pub extra_cabinets: Vec<CabinetConfig>,
+}
+
+impl PlanInput {
+    pub fn cabinets(&self) -> impl Iterator<Item = &CabinetConfig> {
+        std::iter::once(&self.cabinet).chain(self.extra_cabinets.iter())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

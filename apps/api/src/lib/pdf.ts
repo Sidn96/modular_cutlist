@@ -1,5 +1,5 @@
 import PDFDocument from 'pdfkit';
-import { fmtMm, type PlanInput, type PlanOutput, type SheetLayout } from '@panelura/contracts';
+import { cabinetsOf, fmtMm, normalizePlanInput, projectMaterials, type CabinetConfig, type PlanInput, type PlanOutput, type SheetLayout } from '@panelura/contracts';
 
 interface PdfMeta {
   projectName: string;
@@ -19,17 +19,18 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
  * cut sequence, part labels and an assembly guide. Content depends only on the
  * plan (no clocks), so the same revision always produces the same document.
  */
-export function manufacturingPdf(input: PlanInput, plan: PlanOutput, meta: PdfMeta): Promise<Buffer> {
+export function manufacturingPdf(rawInput: PlanInput, plan: PlanOutput, meta: PdfMeta): Promise<Buffer> {
+  const input = normalizePlanInput(rawInput);
   const doc = new PDFDocument({
     size: A4_LANDSCAPE,
     margin: M,
-    info: { Title: `${meta.projectName} — manufacturing pack`, Creator: 'Cut-List Planner', CreationDate: new Date(0), ModDate: new Date(0) },
+    info: { Title: `${meta.projectName} — manufacturing pack`, Creator: 'Panelura', CreationDate: new Date(0), ModDate: new Date(0) },
   });
   const chunks: Buffer[] = [];
   doc.on('data', (c: Buffer) => chunks.push(c));
   const done = new Promise<Buffer>((resolve) => doc.on('end', () => resolve(Buffer.concat(chunks))));
 
-  const materials = [input.cabinet.carcassMaterial, input.cabinet.backMaterial];
+  const materials = projectMaterials(input);
   const materialName = (id: string) => materials.find((m) => m.id === id)?.name ?? id;
   const footer = `${meta.projectName} · revision ${meta.revision} · engine ${plan.engineVersion} · input ${meta.inputHash.slice(0, 12)}`;
 
@@ -43,19 +44,23 @@ export function manufacturingPdf(input: PlanInput, plan: PlanOutput, meta: PdfMe
 
   // ---- 1. Summary + BOM
   heading(`${meta.projectName} — manufacturing pack`);
-  const c = input.cabinet;
+  const cabinets = cabinetsOf(input);
+  const band = input.cabinet;
   doc.font('Helvetica').fontSize(10).fillColor('#222').text(
-    `${c.name}: ${c.widthMm} W x ${c.heightMm} H x ${c.depthMm} D mm · ${c.backType} back · ${plural(c.shelfCount, 'shelf', 'shelves')} · ${plural(c.doorCount, 'door', 'doors')}\n` +
-      `Kerf ${input.nest.kerfMm} mm · sheet trim ${input.nest.trimMm} mm · edge band ${c.edgeBandThicknessMm} mm (${c.edgeBandDeductFromCut ? 'taken off cut size' : 'added to cut size'})`,
+    cabinets.map((c, i) => `${cabinets.length > 1 ? `C${i + 1} ` : ''}${describe(c)}`).join('\n') +
+      `\nKerf ${input.nest.kerfMm} mm · sheet trim ${input.nest.trimMm} mm · edge band ${band.edgeBandThicknessMm} mm (${band.edgeBandDeductFromCut ? 'taken off cut size' : 'added to cut size'})`,
   );
   doc.moveDown();
   table(doc, ['Item', 'Quantity', 'Parts', 'Waste', 'Cost'], [
     ...plan.bom.materials.map((m) => [m.name, plural(m.sheets, 'sheet', 'sheets'), String(m.partCount), `${(m.wasteBp / 100).toFixed(1)}%`, rs(m.cost)]),
-    [`Edge banding ${c.edgeBandThicknessMm} mm`, `${(plan.bom.edgeBandLength / 10_000).toFixed(2)} m`, '', '', rs(plan.bom.edgeBandCost)],
-    ['Total materials', '', '', '', rs(plan.bom.totalCost)],
+    ['Edge banding', `${(plan.bom.edgeBandLength / 10_000).toFixed(2)} m`, '', '', rs(plan.bom.edgeBandCost)],
+    ['Sheet goods and banding', '', '', '', rs(plan.bom.totalCost)],
+    ...plan.bom.hardware.map((h) => [h.spec ? `${h.name} (${h.spec})` : h.name, `${h.qty} ${h.qty === 1 ? h.unit.replace(/s$/, '') : h.unit}`, '', '', rs(h.cost)]),
+    ['Hardware', '', '', '', rs(plan.bom.hardwareCost)],
+    ['Total', '', '', '', rs(plan.bom.grandTotal)],
   ], [300, 110, 70, 70, 110]);
   doc.moveDown().font('Helvetica').fontSize(8).fillColor('#555')
-    .text('Costs use catalog prices. Hardware and labour are not included. Waste counts whole sheets bought, including reusable offcuts.');
+    .text('Costs use catalog and hardware prices from the design. Labour is not included. Waste counts whole sheets bought, including reusable offcuts.');
   footerLine();
 
   // ---- 2. Cut list
@@ -117,25 +122,47 @@ export function manufacturingPdf(input: PlanInput, plan: PlanOutput, meta: PdfMe
   return done;
 }
 
+function describe(c: CabinetConfig): string {
+  const parts = [
+    `${c.name}: ${c.widthMm} W x ${c.heightMm} H x ${c.depthMm} D mm`,
+    `${c.backType} back`,
+    plural(c.shelfCount, 'shelf', 'shelves') + (c.partitionCount > 0 ? ' per bay' : ''),
+    plural(c.doorCount, 'door', 'doors'),
+  ];
+  if (c.partitionCount > 0) parts.push(plural(c.partitionCount, 'partition', 'partitions'));
+  if (c.drawerCount > 0) parts.push(plural(c.drawerCount, 'drawer', 'drawers'));
+  if (c.hangingRail) parts.push('hanging rail');
+  return parts.join(' · ');
+}
+
 function assemblySteps(input: PlanInput): string[] {
-  const c = input.cabinet;
+  const cabinets = cabinetsOf(input);
   const steps = [
     'Check every part against the cut list and labels before assembly. Edge-band all marked edges and trim flush.',
   ];
-  if (c.backType === 'grooved') {
-    steps.push(`Machine the back grooves in both sides, the top and the bottom: ${c.backMaterial.thicknessMm + 0.5} mm wide, ${c.grooveDepthMm} mm deep, ${c.backSetbackMm} mm from the rear edge.`);
-  }
-  if (c.backType === 'grooved') {
-    steps.push('Fix the bottom between the two sides, flush at the front.');
-    steps.push('Slide the back down into the grooves of the sides and bottom.');
-    steps.push('Fix the top between the sides, engaging the back in its groove. Check the carcass is square by measuring both diagonals.');
-  } else {
-    steps.push('Fix the bottom, then the top, between the sides, flush at the front.');
-    steps.push('Square the carcass by measuring both diagonals, then fix the back onto the rear edges.');
-  }
-  if (c.shelfCount > 0) steps.push(`Fit ${plural(c.shelfCount, 'shelf', 'shelves')} at the marked positions.`);
-  if (c.toeKickHeightMm > 0) steps.push(`Fix the plinth ${c.toeKickSetbackMm} mm back from the carcass front.`);
-  if (c.doorCount > 0) steps.push(`Hang ${plural(c.doorCount, 'full-overlay door', 'full-overlay doors')} with a ${c.doorGapMm} mm gap. Drill hinge cups to the hinge manufacturer's template.`);
+  cabinets.forEach((c, i) => {
+    const tag = cabinets.length > 1 ? `C${i + 1} ${c.name} (parts C${i + 1}-…): ` : '';
+    const add = (s: string) => steps.push(tag + s);
+    if (c.backType === 'grooved') {
+      add(`Machine the back grooves in both sides, the top and the bottom: ${c.backMaterial.thicknessMm + 0.5} mm wide, ${c.grooveDepthMm} mm deep, ${c.backSetbackMm} mm from the rear edge.`);
+      add('Fix the bottom between the two sides, flush at the front.');
+      add('Slide the back down into the grooves of the sides and bottom.');
+      add('Fix the top between the sides, engaging the back in its groove. Check the carcass is square by measuring both diagonals.');
+    } else {
+      add('Fix the bottom, then the top, between the sides, flush at the front.');
+      add('Square the carcass by measuring both diagonals, then fix the back onto the rear edges.');
+    }
+    if (c.partitionCount > 0) add(`Fix ${plural(c.partitionCount, 'partition', 'partitions')} between the top and bottom, in front of the back, at equal bay widths.`);
+    if (c.hangingRail) add('Fit the hanging rail sockets in the left bay, 60 mm below the top, and drop the rail in.');
+    if (c.shelfCount > 0) add(`Fit ${plural(c.shelfCount, 'shelf', 'shelves')}${c.partitionCount > 0 ? ' in each shelf bay' : ''} on shelf pins at the marked positions.`);
+    if (c.drawerCount > 0) {
+      add(`Build ${plural(c.drawerCount, 'drawer box', 'drawer boxes')}: drawer ends between the drawer sides, bottom fixed underneath. Check each box is square.`);
+      add('Fix the runners to the carcass sides at the heights in the cut list, then to the drawer sides, and hang the drawers.');
+      add('Screw each drawer front to its box from inside, keeping the door gap all round.');
+    }
+    if (c.toeKickHeightMm > 0) add(`Fix the plinth ${c.toeKickSetbackMm} mm back from the carcass front.`);
+    if (c.doorCount > 0) add(`Hang ${plural(c.doorCount, 'full-overlay door', 'full-overlay doors')} with a ${c.doorGapMm} mm gap. Hinge cup positions are on each door's cut-list line; confirm them against your hinge template.`);
+  });
   return steps;
 }
 

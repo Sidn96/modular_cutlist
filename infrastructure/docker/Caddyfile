@@ -4,6 +4,13 @@
 	handle /v1/* {
 		reverse_proxy api:4000
 	}
+	# Health probes go to the API; without this the SPA fallback would answer 200 and hide an outage.
+	handle /healthz {
+		reverse_proxy api:4000
+	}
+	handle /readyz {
+		reverse_proxy api:4000
+	}
 	handle {
 		root * /srv
 		header /assets/* Cache-Control "public, max-age=31536000, immutable"
@@ -12,6 +19,8 @@
 		header Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		header X-Content-Type-Options nosniff
 		header Referrer-Policy strict-origin-when-cross-origin
+		# Staging sets ROBOTS_TAG="noindex, nofollow" so search engines never list it.
+		header X-Robots-Tag "{$ROBOTS_TAG:all}"
 		try_files {path} /index.html
 		file_server
 	}
