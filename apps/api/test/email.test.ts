@@ -1,9 +1,10 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, generateKeyPairSync, randomBytes } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { EmailSendError, resendMailer } from '../src/lib/email.js';
 import { templates } from '../src/lib/email-templates.js';
 import { verifySvix } from '../src/modules/email/routes.js';
 import { loadEnv } from '../src/config/env.js';
+import { COLUMNS, fieldCipher } from '../src/lib/field-crypto.js';
 import { Client, makeApp, tokenFrom, type TestApp } from './helpers.js';
 
 let t: TestApp;
@@ -42,7 +43,7 @@ describe('verification email truthfulness', () => {
     const { email } = await c.register();
     const first = tokenFrom(t, email);
     expect((await c.post('/v1/auth/resend-verification')).statusCode).toBe(429);
-    await t.admin.emailMessage.updateMany({ where: { toAddress: email }, data: { createdAt: new Date(Date.now() - 120_000) } });
+    await t.admin.emailMessage.updateMany({ where: { toAddressHash: fieldCipher(t.ctx.env).blindIndex(email, COLUMNS.emailTo) }, data: { createdAt: new Date(Date.now() - 120_000) } });
     expect((await c.post('/v1/auth/resend-verification')).statusCode).toBe(200);
     const second = tokenFrom(t, email);
     expect(second).not.toBe(first);
@@ -143,10 +144,16 @@ describe('Resend delivery webhooks', () => {
   });
 });
 
+const prodCrypto = {
+  FIELD_ENCRYPTION_KEYS: `k1:${randomBytes(32).toString('base64')}`,
+  FIELD_INDEX_KEY: randomBytes(32).toString('base64'),
+  PAYLOAD_PRIVATE_KEY: generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({ format: 'der', type: 'pkcs8' }).toString('base64'),
+};
+
 describe('environment safety', () => {
   const base = { APP_ORIGIN: 'https://app.panelura.test', DATABASE_URL: 'postgres://x', SESSION_SECRET: 'x'.repeat(40) };
   const rzp = { RAZORPAY_KEY_ID: 'rzp_test_a', RAZORPAY_KEY_SECRET: 's', RAZORPAY_WEBHOOK_SECRET: 'w', RAZORPAY_PLAN_BASIC: 'p1', RAZORPAY_PLAN_STARTER: 'p2', RAZORPAY_PLAN_PROFESSIONAL: 'p3', RAZORPAY_PLAN_WORKSHOP: 'p4' };
-  const prod = { ...base, NODE_ENV: 'production', STORAGE_DRIVER: 's3', S3_BUCKET: 'b', S3_ACCESS_KEY_ID: 'k', S3_SECRET_ACCESS_KEY: 's', EMAIL_DRIVER: 'resend', RESEND_API_KEY: 're_x' };
+  const prod = { ...base, NODE_ENV: 'production', STORAGE_DRIVER: 's3', S3_BUCKET: 'b', S3_ACCESS_KEY_ID: 'k', S3_SECRET_ACCESS_KEY: 's', EMAIL_DRIVER: 'resend', RESEND_API_KEY: 're_x', ...prodCrypto };
   it('refuses development mail and missing or test billing in production', () => {
     expect(() => loadEnv({ ...prod, ...rzp, RAZORPAY_KEY_ID: 'rzp_live_a', EMAIL_DRIVER: 'log' })).toThrow(/EMAIL_DRIVER/);
     expect(() => loadEnv({ ...prod })).toThrow(/Razorpay/);

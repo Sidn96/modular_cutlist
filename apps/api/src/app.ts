@@ -16,6 +16,7 @@ import { Prisma } from '@prisma/client';
 import type { AppContext } from './context.js';
 import { AppError } from './lib/errors.js';
 import { sessionResolver } from './plugins/auth.js';
+import { installPayloadEncryption } from './plugins/payload-encryption.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { orgRoutes } from './modules/org/routes.js';
 import { materialRoutes } from './modules/materials/routes.js';
@@ -69,6 +70,8 @@ export async function buildApp(ctx: AppContext): Promise<FastifyInstance> {
   app.addHook('onSend', async (req, reply) => {
     reply.header('x-request-id', req.id);
   });
+  // Before the routes: adds the key endpoint, the encrypted body parser and the response sealer.
+  installPayloadEncryption(app, ctx);
   app.addHook('preHandler', sessionResolver(ctx));
   // Suspended workspaces are read-only (members can still sign out, switch workspace and see billing).
   app.addHook('preHandler', async (req) => {

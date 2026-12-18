@@ -13,7 +13,9 @@
     "db:seed": "tsx --env-file=.env prisma/seed.ts",
     "openapi": "tsx scripts/openapi.ts",
     "admin:grant": "tsx --env-file=.env scripts/grant-admin.ts",
-    "razorpay:plans": "tsx --env-file=.env scripts/razorpay-plans.ts"
+    "razorpay:plans": "tsx --env-file=.env scripts/razorpay-plans.ts",
+    "encrypt:existing": "tsx --env-file=.env scripts/encrypt-existing.ts",
+    "keys:generate": "tsx scripts/generate-keys.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1191.0",

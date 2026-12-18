@@ -21,7 +21,7 @@ export interface TestApp {
   close(): Promise<void>;
 }
 
-export async function makeApp(payments: PaymentProvider | null = null): Promise<TestApp> {
+export async function makeApp(payments: PaymentProvider | null = null, envOverrides: Record<string, string> = {}): Promise<TestApp> {
   const env = loadEnv({
     NODE_ENV: 'test',
     APP_ORIGIN: 'http://localhost:5173',
@@ -31,6 +31,7 @@ export async function makeApp(payments: PaymentProvider | null = null): Promise<
     STORAGE_LOCAL_DIR: mkdtempSync(join(tmpdir(), 'panelura-test-')),
     EMAIL_DRIVER: 'memory',
     AUTH_RATE_LIMIT_PER_MIN: '10000',
+    ...envOverrides,
   });
   const prisma = new PrismaClient({ datasourceUrl: APP_DB });
   const ctx: AppContext = { env, prisma, storage: createStorage(env), mailer: createMailer(env, () => {}), payments };

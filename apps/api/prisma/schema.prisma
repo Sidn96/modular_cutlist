@@ -180,6 +180,7 @@ model Membership {
 model Invite {
   id         String       @id // sha256 of the invite token
   orgId      String       @map("org_id") @db.Uuid
+  /// AES-256-GCM ciphertext (lib/field-crypto.ts); legacy rows may still hold plaintext.
   email      String
   role       Role
   invitedBy  String       @map("invited_by") @db.Uuid
@@ -405,7 +406,7 @@ model WebhookEvent {
   status       WebhookStatus @default(received)
   attempts     Int           @default(0)
   error        String?
-  /// Verified raw payload, kept so failed events can be reprocessed.
+  /// Verified payload, kept so failed events can be reprocessed. Stored as {"enc": "<ciphertext>"}.
   payload      Json?
   receivedAt   DateTime      @default(now()) @map("received_at")
   processedAt  DateTime?     @map("processed_at")
@@ -439,7 +440,10 @@ model BillingCheckout {
 model EmailMessage {
   id                String      @id @default(uuid()) @db.Uuid
   userId            String?     @map("user_id") @db.Uuid
+  /// AES-256-GCM ciphertext (lib/field-crypto.ts); legacy rows may still hold plaintext.
   toAddress         String      @map("to_address")
+  /// Blind index of the recipient, for exact-match lookups without decrypting.
+  toAddressHash     String?     @map("to_address_hash")
   template          String
   provider          String
   providerMessageId String?     @unique @map("provider_message_id")
@@ -450,6 +454,7 @@ model EmailMessage {
 
   @@index([userId, template, createdAt])
   @@index([createdAt])
+  @@index([toAddressHash])
   @@map("email_messages")
 }
 

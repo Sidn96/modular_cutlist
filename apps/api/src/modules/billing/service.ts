@@ -6,6 +6,7 @@ import { audit } from '../../lib/audit.js';
 import { deliver } from '../../lib/mail.js';
 import type { BillingEvent, ProviderSubscription } from './provider.js';
 import { canTransition, STATUS_FROM_PROVIDER } from './state.js';
+import { COLUMNS, fieldCipher } from '../../lib/field-crypto.js';
 
 /** Indian financial year label for a date, e.g. 2026-12-16 -> "2026-27". */
 export function financialYear(d: Date): string {
@@ -157,7 +158,7 @@ export async function sendNotifications(ctx: AppContext, list: Notification[]) {
 export async function processWebhookEvent(ctx: AppContext, eventId: string): Promise<'processed' | 'ignored' | 'duplicate'> {
   const row = await withSystem(ctx.prisma, (tx) => tx.webhookEvent.findUniqueOrThrow({ where: { id: eventId } }));
   if (row.status === 'processed' || row.status === 'ignored') return 'duplicate';
-  const event = row.payload as unknown as SerializedEvent;
+  const event = fieldCipher(ctx.env).decryptJson<SerializedEvent>(row.payload, COLUMNS.webhookPayload);
   try {
     const result = await withSystem(ctx.prisma, async (tx) => {
       const r: ApplyResult = event.subscription

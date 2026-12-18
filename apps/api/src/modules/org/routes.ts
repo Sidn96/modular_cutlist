@@ -13,6 +13,7 @@ import { effectivePlan } from '../../lib/plans.js';
 import { PLANS } from '@panelura/contracts';
 import { entitlementsOf, requireAuth, requireRole } from '../../plugins/auth.js';
 import { hashPassword, startSession } from '../auth/routes.js';
+import { COLUMNS, fieldCipher } from '../../lib/field-crypto.js';
 
 const INVITE_DAYS = 7;
 
@@ -39,7 +40,8 @@ export async function orgRoutes(app: FastifyInstance, ctx: AppContext) {
     return withOrg(ctx.prisma, a.orgId, async (tx) => {
       const members = await tx.membership.findMany({ include: { user: { select: { id: true, email: true, name: true } } }, orderBy: { createdAt: 'asc' } });
       const invites = await tx.invite.findMany({ where: { acceptedAt: null, expiresAt: { gt: new Date() } }, select: { email: true, role: true, expiresAt: true } });
-      return { members: members.map((m) => ({ ...m.user, role: m.role, joinedAt: m.createdAt })), invites };
+      const fc = fieldCipher(ctx.env);
+      return { members: members.map((m) => ({ ...m.user, role: m.role, joinedAt: m.createdAt })), invites: invites.map((i) => ({ ...i, email: fc.decrypt(i.email, COLUMNS.inviteEmail) })) };
     });
   });
 
@@ -52,7 +54,7 @@ export async function orgRoutes(app: FastifyInstance, ctx: AppContext) {
       const max = entitlementsOf(a).maxMembers;
       if (members + pending >= max) throw paymentRequired(`Your plan allows ${max} member${max === 1 ? '' : 's'}. Upgrade to invite more people.`);
       await tx.invite.create({
-        data: { id: sha256(token), orgId: a.orgId, email: req.body.email, role: req.body.role, invitedBy: a.userId, expiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000) },
+        data: { id: sha256(token), orgId: a.orgId, email: fieldCipher(ctx.env).encrypt(req.body.email, COLUMNS.inviteEmail), role: req.body.role, invitedBy: a.userId, expiresAt: new Date(Date.now() + INVITE_DAYS * 86_400_000) },
       });
       await audit(tx, { orgId: a.orgId, actorId: a.userId, action: 'member.invited', entity: 'invite', detail: { email: req.body.email, role: req.body.role } });
     });
@@ -80,14 +82,15 @@ export async function orgRoutes(app: FastifyInstance, ctx: AppContext) {
         if ((await tx.membership.count({ where: { orgId: invite.orgId } })) >= max) {
           throw paymentRequired('This workspace has reached its member limit. Ask the owner to upgrade the plan.');
         }
-        let user = await tx.user.findUnique({ where: { email: invite.email } });
+        const email = fieldCipher(ctx.env).decrypt(invite.email, COLUMNS.inviteEmail);
+        let user = await tx.user.findUnique({ where: { email } });
         if (user) {
           if (!(await argon2.verify(user.passwordHash, password))) throw new AppError(401, 'bad_credentials', 'Password is incorrect.');
         } else {
           if (!name) throw new AppError(400, 'name_required', 'Enter your name to create your account.');
           if (password.length < 10) throw new AppError(400, 'weak_password', 'Use at least 10 characters for your password.');
           // The invite link proves the email address.
-          user = await tx.user.create({ data: { email: invite.email, name, passwordHash: await hashPassword(password), emailVerifiedAt: new Date() } });
+          user = await tx.user.create({ data: { email, name, passwordHash: await hashPassword(password), emailVerifiedAt: new Date() } });
         }
         await tx.membership.upsert({
           where: { orgId_userId: { orgId: invite.orgId, userId: user.id } },

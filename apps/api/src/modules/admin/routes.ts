@@ -9,6 +9,7 @@ import { AppError, notFound } from '../../lib/errors.js';
 import { requireAuth } from '../../plugins/auth.js';
 import { processWebhookEvent } from '../billing/service.js';
 import { effectivePlan } from '../billing/state.js';
+import { COLUMNS, fieldCipher } from '../../lib/field-crypto.js';
 
 /** Platform operators only. Checked against the database on every request. */
 async function requireAdmin(ctx: AppContext, req: FastifyRequest) {
@@ -164,11 +165,13 @@ export async function adminRoutes(app: FastifyInstance, ctx: AppContext) {
 
   r.get('/admin/emails', { schema: { tags, querystring: z.object({ status: z.enum(['logged', 'accepted', 'delivered', 'delayed', 'bounced', 'complained', 'failed']).optional(), q: z.string().trim().max(200).optional(), take: z.coerce.number().int().min(1).max(200).default(50) }) } }, async (req) => {
     await requireAdmin(ctx, req);
+    // Recipients are encrypted: search is an exact (case-insensitive) address match via the blind index.
+    const fc = fieldCipher(ctx.env);
     const rows = await ctx.prisma.emailMessage.findMany({
-      where: { ...(req.query.status ? { status: req.query.status } : {}), ...(req.query.q ? { toAddress: { contains: req.query.q, mode: 'insensitive' as const } } : {}) },
+      where: { ...(req.query.status ? { status: req.query.status } : {}), ...(req.query.q ? { toAddressHash: fc.blindIndex(req.query.q, COLUMNS.emailTo) } : {}) },
       orderBy: { createdAt: 'desc' }, take: req.query.take,
     });
-    return rows.map((m) => ({ id: m.id, to: m.toAddress, template: m.template, provider: m.provider, providerMessageId: m.providerMessageId, status: m.status, error: m.error, createdAt: m.createdAt.toISOString(), updatedAt: m.updatedAt.toISOString() }));
+    return rows.map((m) => ({ id: m.id, to: fc.decrypt(m.toAddress, COLUMNS.emailTo), template: m.template, provider: m.provider, providerMessageId: m.providerMessageId, status: m.status, error: m.error, createdAt: m.createdAt.toISOString(), updatedAt: m.updatedAt.toISOString() }));
   });
 
   r.get('/admin/audit', { schema: { tags, querystring: z.object({ orgId: z.uuid().optional(), take: z.coerce.number().int().min(1).max(200).default(100) }) } }, async (req) => {

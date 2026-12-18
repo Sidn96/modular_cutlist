@@ -11,6 +11,7 @@ import type { PaymentProvider } from './provider.js';
 import { applyProviderSubscription, invoiceNumber, processWebhookEvent, sendNotifications, serializeEvent } from './service.js';
 import { effectivePlan, isLive } from './state.js';
 import { usageOf } from '../../lib/usage.js';
+import { COLUMNS, fieldCipher } from '../../lib/field-crypto.js';
 
 export { financialYear, gstOfInclusive } from './service.js';
 
@@ -222,7 +223,7 @@ export async function billingRoutes(app: FastifyInstance, ctx: AppContext) {
       const event = ctx.payments.parseWebhook(String(req.body ?? ''), req.headers);
       const payload = serializeEvent(event);
       await withSystem(ctx.prisma, (tx) =>
-        tx.$executeRaw`INSERT INTO webhook_events (id, provider, type, status, payload) VALUES (${event.eventId}, ${ctx.payments!.name}, ${event.name}, 'received', ${JSON.stringify(payload)}::jsonb) ON CONFLICT (id) DO NOTHING`,
+        tx.$executeRaw`INSERT INTO webhook_events (id, provider, type, status, payload) VALUES (${event.eventId}, ${ctx.payments!.name}, ${event.name}, 'received', ${JSON.stringify(fieldCipher(ctx.env).encryptJson(payload, COLUMNS.webhookPayload))}::jsonb) ON CONFLICT (id) DO NOTHING`,
       );
       try {
         const outcome = await processWebhookEvent(ctx, event.eventId);

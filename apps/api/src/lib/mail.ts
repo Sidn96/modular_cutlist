@@ -2,6 +2,7 @@ import type { EmailStatus } from '@prisma/client';
 import type { AppContext } from '../context.js';
 import { EmailSendError } from './email.js';
 import { templates, type TemplateName } from './email-templates.js';
+import { COLUMNS, fieldCipher } from './field-crypto.js';
 
 type DataOf<T extends TemplateName> = Parameters<(typeof templates)[T]>[0];
 
@@ -31,8 +32,9 @@ export async function deliver<T extends TemplateName>(
     status = 'failed';
     error = err instanceof EmailSendError ? err.message : `Unexpected email error: ${(err as Error).message}`.slice(0, 300);
   }
+  const fc = fieldCipher(ctx.env);
   const row = await ctx.prisma.emailMessage.create({
-    data: { userId: input.userId, toAddress: input.to, template: input.template, provider: ctx.mailer.provider, providerMessageId: messageId, status, error },
+    data: { userId: input.userId, toAddress: fc.encrypt(input.to, COLUMNS.emailTo), toAddressHash: fc.blindIndex(input.to, COLUMNS.emailTo), template: input.template, provider: ctx.mailer.provider, providerMessageId: messageId, status, error },
   });
   return { id: row.id, status, error };
 }

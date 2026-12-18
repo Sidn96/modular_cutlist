@@ -1,4 +1,6 @@
+import { createPrivateKey } from 'node:crypto';
 import { z } from 'zod';
+import { parseKeyRing } from '../lib/field-crypto.js';
 
 const optional = z.string().trim().optional().transform((v) => (v ? v : undefined));
 
@@ -35,6 +37,14 @@ const schema = z.object({
   RAZORPAY_PLAN_STARTER: optional,
   RAZORPAY_PLAN_PROFESSIONAL: optional,
   RAZORPAY_PLAN_WORKSHOP: optional,
+  /** Column encryption keys, `id:base64(32 bytes)` comma-separated; the last one encrypts. */
+  FIELD_ENCRYPTION_KEYS: optional,
+  /** HMAC key (base64, 32 bytes) for blind indexes on encrypted columns. Never rotate it casually. */
+  FIELD_INDEX_KEY: optional,
+  /** off: plain JSON only. optional: clients may encrypt. required: /v1 clients must encrypt (webhooks exempt). */
+  PAYLOAD_ENCRYPTION: z.enum(['off', 'optional', 'required']).default('optional'),
+  /** Server ECDH P-256 private key for payload encryption, base64 PKCS#8 DER. */
+  PAYLOAD_PRIVATE_KEY: optional,
 });
 
 export type Env = z.infer<typeof schema> & { APP_ENV: 'development' | 'test' | 'staging' | 'production' };
@@ -63,6 +73,16 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   }
   if (env.EMAIL_DRIVER === 'smtp' && !env.SMTP_URL) fail('EMAIL_DRIVER=smtp needs SMTP_URL');
   if (env.EMAIL_DRIVER === 'resend' && !env.RESEND_API_KEY) fail('EMAIL_DRIVER=resend needs RESEND_API_KEY');
+  if (env.FIELD_ENCRYPTION_KEYS) {
+    try { parseKeyRing(env.FIELD_ENCRYPTION_KEYS); } catch (e) { fail(`FIELD_ENCRYPTION_KEYS: ${(e as Error).message}`); }
+  }
+  if (env.FIELD_INDEX_KEY && Buffer.from(env.FIELD_INDEX_KEY, 'base64').length !== 32) fail('FIELD_INDEX_KEY must be 32 bytes, base64-encoded');
+  if (env.PAYLOAD_PRIVATE_KEY) {
+    try {
+      const key = createPrivateKey({ key: Buffer.from(env.PAYLOAD_PRIVATE_KEY, 'base64'), format: 'der', type: 'pkcs8' });
+      if (key.asymmetricKeyType !== 'ec' || key.asymmetricKeyDetails?.namedCurve !== 'prime256v1') throw new Error('not a P-256 key');
+    } catch (e) { fail(`PAYLOAD_PRIVATE_KEY must be a base64 PKCS#8 P-256 private key (${(e as Error).message})`); }
+  }
 
   if (env.NODE_ENV === 'production') {
     // No silent fallback to development services outside development.
@@ -71,6 +91,10 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     if (!env.APP_ORIGIN.startsWith('https://')) fail('production and staging require an https APP_ORIGIN');
     if (/change-me/i.test(env.SESSION_SECRET)) fail('SESSION_SECRET is still the example value');
     if (razorpaySet.length === 0) fail('production and staging require Razorpay to be configured');
+    // Derived development keys would tie stored data to SESSION_SECRET; real deployments set their own.
+    if (!env.FIELD_ENCRYPTION_KEYS || !env.FIELD_INDEX_KEY) fail('production and staging require FIELD_ENCRYPTION_KEYS and FIELD_INDEX_KEY');
+    // Without a fixed key each replica would generate its own and clients would fail across instances.
+    if (env.PAYLOAD_ENCRYPTION !== 'off' && !env.PAYLOAD_PRIVATE_KEY) fail('PAYLOAD_ENCRYPTION needs PAYLOAD_PRIVATE_KEY in production and staging (or set it to off)');
     const live = env.RAZORPAY_KEY_ID!.startsWith('rzp_live_');
     const test = env.RAZORPAY_KEY_ID!.startsWith('rzp_test_');
     if (env.APP_ENV === 'production' && !live) fail('APP_ENV=production requires a live Razorpay key (rzp_live_...)');
