@@ -8,6 +8,7 @@ import { withOrg } from '../../db.js';
 import { audit } from '../../lib/audit.js';
 import * as engine from '../../lib/engine.js';
 import { AppError, notFound, paymentRequired } from '../../lib/errors.js';
+import { LABEL_FORMAT_IDS, labelsPdf } from '../../lib/labels.js';
 import { manufacturingPdf } from '../../lib/pdf.js';
 import { entitlementsOf, requireAuth, requireRole } from '../../plugins/auth.js';
 
@@ -16,13 +17,14 @@ const FORMATS = {
   'bom.csv': { db: 'bom_csv', mime: 'text/csv; charset=utf-8', ext: 'bom.csv', needs: 'csvExport' },
   pdf: { db: 'pdf', mime: 'application/pdf', ext: 'manufacturing.pdf', needs: 'pdfExport' },
   'layout.dxf': { db: 'layout_dxf', mime: 'application/dxf', ext: 'layout.dxf', needs: 'dxfExport' },
+  'labels.pdf': { db: 'labels_pdf', mime: 'application/pdf', ext: 'labels.pdf', needs: 'pdfExport' },
 } as const;
 
 /** Server-side gate for one export format. The client hides what is not allowed; this decides. */
 export function allowedFormat(ent: Entitlements, format: Format): string | null {
   const need = FORMATS[format].needs;
   if (need === 'dxfExport') return ent.dxfExport === 'none' ? 'DXF export is part of the Starter plan and above.' : null;
-  if (!ent[need]) return `${format === 'pdf' ? 'PDF' : 'CSV'} export is part of the Basic plan and above.`;
+  if (!ent[need]) return `${need === 'pdfExport' ? 'PDF' : 'CSV'} export is part of the Basic plan and above.`;
   return null;
 }
 type Format = keyof typeof FORMATS;
@@ -41,7 +43,12 @@ export async function exportRoutes(app: FastifyInstance, ctx: AppContext) {
    */
   r.post(
     '/projects/:id/exports',
-    { schema: { tags, params: z.object({ id: z.uuid() }), body: z.object({ format: z.enum(Object.keys(FORMATS) as [Format, ...Format[]]), revision: z.number().int().min(1).optional() }) } },
+    { schema: { tags, params: z.object({ id: z.uuid() }), body: z.object({
+      format: z.enum(Object.keys(FORMATS) as [Format, ...Format[]]),
+      revision: z.number().int().min(1).optional(),
+      /** Label stock for labels.pdf. */
+      labelFormat: z.enum(LABEL_FORMAT_IDS).default('a4-24'),
+    }) } },
     async (req, reply) => {
       const a = requireRole(req, ['owner', 'admin', 'designer', 'workshop']);
       const spec = FORMATS[req.body.format];
@@ -85,6 +92,12 @@ export async function exportRoutes(app: FastifyInstance, ctx: AppContext) {
       let body: Buffer;
       if (req.body.format === 'pdf') {
         body = await manufacturingPdf(inputs, planned.value, { projectName: project.name, revision: rev.number, inputHash: rev.inputHash });
+      } else if (req.body.format === 'labels.pdf') {
+        body = await labelsPdf(planned.value, req.body.labelFormat, {
+          projectName: project.name,
+          revision: rev.number,
+          partUrl: (panelId) => `${ctx.env.APP_ORIGIN}/app/projects/${project.id}?part=${encodeURIComponent(panelId)}`,
+        });
       } else {
         const file = engine.exportFile(inputs, req.body.format);
         if (!file.ok) throw new AppError(422, 'invalid_design', 'Export failed validation.', file.errors);
@@ -100,7 +113,7 @@ export async function exportRoutes(app: FastifyInstance, ctx: AppContext) {
         });
         const key = `org/${a.orgId}/projects/${project.id}/exports/${created.id}.${spec.ext}`;
         await ctx.storage.put(key, body, spec.mime);
-        await audit(tx, { orgId: a.orgId, actorId: a.userId, action: 'export.created', entity: 'export', entityId: created.id, detail: { format: req.body.format, revision: rev.number, nestingLevel: level } });
+        await audit(tx, { orgId: a.orgId, actorId: a.userId, action: 'export.created', entity: 'export', entityId: created.id, detail: { format: req.body.format, revision: rev.number, nestingLevel: level, ...(req.body.format === 'labels.pdf' ? { labelFormat: req.body.labelFormat } : {}) } });
         return tx.export.update({ where: { id: created.id }, data: { storageKey: key } });
       });
 

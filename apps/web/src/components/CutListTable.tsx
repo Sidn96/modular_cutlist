@@ -1,7 +1,11 @@
+import { useEffect, useRef } from 'react';
 import type { Panel, SheetMaterial } from '@panelura/contracts';
 import { fmtMm } from '@panelura/contracts';
 
-export function CutListTable({ panels, materials }: { panels: Panel[]; materials: SheetMaterial[] }) {
+/** `highlight`: a panel id to scroll to and mark (from a part label's QR code). */
+export function CutListTable({ panels, materials, highlight }: { panels: Panel[]; materials: SheetMaterial[]; highlight?: string | null }) {
+  const row = useRef<HTMLTableRowElement | null>(null);
+  useEffect(() => { row.current?.scrollIntoView({ block: 'center' }); }, [highlight]);
   return (
     <div className="table-wrap">
       <table>
@@ -13,7 +17,7 @@ export function CutListTable({ panels, materials }: { panels: Panel[]; materials
         </thead>
         <tbody>
           {panels.map((p) => (
-            <tr key={p.id}>
+            <tr key={p.id} ref={p.id === highlight ? row : undefined} className={p.id === highlight ? 'bg-accent/15' : undefined} aria-current={p.id === highlight ? 'true' : undefined}>
               <td>{p.id}</td>
               <td>{p.name}</td>
               <td className="num">{p.qty}</td>

@@ -14,6 +14,7 @@ pub fn compute_bom(
     cabinet: &CabinetResult,
     nest: &NestResult,
     edge_band_cost: Paise,
+    (countertop_length, countertop_cost): (Len, Paise),
 ) -> EngineResult<Bom> {
     let mut ids: Vec<&str> = cabinet
         .panels
@@ -36,17 +37,32 @@ pub fn compute_bom(
             .iter()
             .filter(|p| p.material_id == id)
             .collect();
-        let sheets = nest.sheets.iter().filter(|s| s.material_id == id).count() as i64;
+        let layouts = || nest.sheets.iter().filter(|s| s.material_id == id);
+        let sheets = layouts().filter(|s| s.offcut_id.is_none()).count() as i64;
+        let offcut_area: i64 = layouts()
+            .filter(|s| s.offcut_id.is_some())
+            .map(|s| s.sheet_length * s.sheet_width)
+            .sum();
+        let offcuts_used = layouts().filter(|s| s.offcut_id.is_some()).count() as i64;
         let part_area: i64 = panels
             .iter()
             .map(|p| p.cut_length * p.cut_width * p.qty)
             .sum();
-        let sheet_area = mm(m.sheet_length_mm) * mm(m.sheet_width_mm) * sheets;
+        let full_area = mm(m.sheet_length_mm) * mm(m.sheet_width_mm);
+        let sheet_area = full_area * sheets + offcut_area;
         let waste_bp = if sheet_area > 0 {
             10_000 - (part_area * 10_000) / sheet_area
         } else {
             0
         };
+        // Money saved is the new sheets the offcuts avoided, at the sheet price.
+        let sheets_saved = nest
+            .sheets_saved
+            .iter()
+            .filter(|x| x.material_id == id)
+            .map(|x| x.sheets as i64)
+            .sum::<i64>();
+        let offcut_value = sheets_saved * rupees(m.price_per_sheet);
         materials.push(BomMaterialLine {
             material_id: id.to_string(),
             name: m.name.clone(),
@@ -56,6 +72,9 @@ pub fn compute_bom(
             part_area,
             waste_bp,
             cost: sheets * rupees(m.price_per_sheet),
+            offcuts_used,
+            sheets_saved,
+            offcut_value,
         });
     }
 
@@ -63,6 +82,7 @@ pub fn compute_bom(
     let total_cost = materials.iter().map(|m| m.cost).sum::<i64>() + edge_band_cost;
     let hardware = cabinet.hardware.clone();
     let hardware_cost: Paise = hardware.iter().map(|h| h.cost).sum();
+    let offcut_value = materials.iter().map(|m| m.offcut_value).sum();
     Ok(Bom {
         materials,
         edge_band_length,
@@ -70,6 +90,9 @@ pub fn compute_bom(
         total_cost,
         hardware,
         hardware_cost,
-        grand_total: total_cost + hardware_cost,
+        countertop_length,
+        countertop_cost,
+        offcut_value,
+        grand_total: total_cost + hardware_cost + countertop_cost,
     })
 }

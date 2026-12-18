@@ -38,3 +38,41 @@ The BOM shows sheet goods and banding, then hardware, then the total. Labour is 
 A project holds up to 50 cabinets. Parts get a `C<n>-` prefix (e.g. `C2-P09`), all cabinets are nested together on shared
 sheets, edge banding is priced per cabinet at its own rate, and identical hardware lines are summed. Two cabinets that use
 the same material id with different sizes or prices are rejected, because they would be cut from one sheet type.
+
+## Blind corner unit
+
+A base or wall cabinet with `blindWidthMm > 0` has a fixed blind panel (part `P13`, role `blindPanel`) on `blindSide`, and its doors share the rest of the front: door width = (width − blind − gap × doors) / doors. The blind panel is door-height and `blind − gap` wide. Rules: blind ≥ 100 mm; at least 100 mm (plus the door gap) of opening left; at least one door; no drawers. The preset is 1050 wide with a 600 mm blind. The editor warns when a side-wall run stands in front of a corner cabinet that has no blind panel of at least that run's depth plus the door gap on that side.
+
+Not built: the L-shaped (diagonal) corner carcass and corner hardware (carousels, magic corners).
+
+## Finish (laminate)
+
+`finish.exterior` and `finish.interior` take a laminate material (any catalog material up to 3 mm thick; thicker is refused). For each board piece the engine adds laminate pieces (`L-<part>-E` outer, `L-<part>-I` inner), sized to the finished part plus `overhangMm` on every side (default 5 mm), trimmed flush after pressing. Faces per piece:
+
+| Part | Outer | Inner |
+|---|---|---|
+| Door, drawer front, blind panel | 1 | 1 |
+| Plinth, filler | 1 | 0 |
+| Top, bottom, shelf, partition | 0 | 2 |
+| Side | one per exposed side (`exposedSides`) | the rest |
+
+Backs get no laminate. Laminate pieces are nested on their own sheets like any other material and priced in the BOM. Acrylic, PU and veneer sheets can be added as materials the same way; paint/PU process cost is not modelled. Laminate thickness is not added to the board in part sizes or the 3D view.
+
+## Room layout
+
+`layout` (optional) places the project's cabinets on 1–3 walls: a back wall (required) and optional left and right walls. Each cabinet has a wall and a height from the floor (wall units default to 1450 mm). Cabinets on the same wall and tier (floor or raised) form a run in project order, starting from the left corner on the back wall and from the back-wall corner on side walls; a side run starts in front of the deepest back-wall cabinet of the same tier. A run longer than the free wall is an error on that wall. A leftover gap up to `maxFillerMm` (default 150) gets a filler strip (`F<n>`, carcass board, laminated if the run is) to scribe on site; a bigger gap is left open and reported. Countertop length = the floor runs plus their fillers; `countertopPricePerMeter` adds it to the BOM.
+
+Openings (windows, doors, pipes, sockets) are stored on walls and shown in the editor, but cabinets are not moved around them.
+
+## Labels and cut records
+
+`labels.pdf` exports (Basic and up, with PDF export) print one label per cut part in sheet order: part key, name, cut size, material, edge banding, grain, sheet number and project revision, plus a QR code that opens the part in the project (`?part=` highlights it in the cut list; signed-in team members only). Formats: A4 24-up (70×37 mm), A4 65-up (38.1×21.2 mm; key, size and band only) and 100×50 mm thermal.
+
+Stock offcuts (Professional+, "Use offcuts in stock") are tried first, largest first, for each material, but only kept when they lower the number of new sheets that material needs; otherwise they stay in stock for a job where they help. The BOM shows how many offcuts were used and the money saved: the sheets avoided × the sheet price.
+
+"Mark revision N as cut" (Professional+, full inventory) re-plans the saved revision, marks the stock offcuts it used as consumed, adds every usable offcut it produced to inventory, and can optionally take the new sheets off stock. Each revision can be marked once.
+
+## Site measurement
+
+`/measure` works on a phone without signal once the app has been opened online: sites, rooms (one wall, L, U), wall lengths and heights, and openings are saved in the browser on that device. "Create project from this room" (online, signed in) makes a project whose room layout has those walls.
+

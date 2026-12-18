@@ -120,11 +120,31 @@ pub fn bom_csv(bom: &Bom) -> String {
         String::new(),
         fmt_paise(bom.hardware_cost),
     ]);
+    if bom.countertop_length > 0 {
+        rows.push(vec![
+            "Countertop".into(),
+            format!("{:.2}", bom.countertop_length as f64 / 10_000.0),
+            "m".into(),
+            fmt_paise(bom.countertop_cost),
+        ]);
+    }
     rows.push(vec![
         "Grand total".into(),
         String::new(),
         String::new(),
         fmt_paise(bom.grand_total),
     ]);
+    if bom.offcut_value > 0 {
+        rows.push(vec![
+            "Saved by cutting from stock offcuts (already out of the total)".into(),
+            bom.materials
+                .iter()
+                .map(|m| m.sheets_saved)
+                .sum::<i64>()
+                .to_string(),
+            "sheets".into(),
+            fmt_paise(bom.offcut_value),
+        ]);
+    }
     to_csv(&rows)
 }

@@ -10,6 +10,7 @@ fn input() -> PlanInput {
         cabinet: cabinet(),
         nest: nest_cfg(),
         extra_cabinets: vec![],
+        layout: None,
     }
 }
 

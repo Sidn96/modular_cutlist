@@ -72,8 +72,26 @@ pub fn validate_nest_config(cfg: &NestConfig) -> Vec<ValidationError> {
             ));
         }
     }
+    if cfg.stock_offcuts.len() > MAX_STOCK_OFFCUTS {
+        errors.push(ValidationError::new(
+            "stockOffcuts",
+            format!("At most {MAX_STOCK_OFFCUTS} stock offcuts per plan."),
+        ));
+    }
+    for (i, o) in cfg.stock_offcuts.iter().enumerate() {
+        let ok = |v: f64| v.is_finite() && v > 0.0 && v <= 6000.0;
+        if !ok(o.length_mm) || !ok(o.width_mm) {
+            errors.push(ValidationError::new(
+                format!("stockOffcuts.{i}"),
+                "Offcut sizes must be between 0 and 6000 mm.",
+            ));
+        }
+    }
     errors
 }
+
+/// Most stock offcuts one plan may draw from.
+pub const MAX_STOCK_OFFCUTS: usize = 200;
 
 /// Nest all panels, grouped by material. Kerf is handled by giving each part one
 /// extra kerf of room on its far sides and growing the usable area by one kerf,
@@ -91,6 +109,7 @@ pub fn nest_panels(
     let trim = mm(cfg.trim_mm);
     let mut errors = Vec::new();
     let mut sheets: Vec<SheetLayout> = Vec::new();
+    let mut sheets_saved: Vec<SheetsSaved> = Vec::new();
 
     let material_ids: BTreeSet<&str> = panels.iter().map(|p| p.material_id.as_str()).collect();
     for material_id in material_ids {
@@ -154,7 +173,86 @@ pub fn nest_panels(
             continue;
         }
 
-        let open = best_packing(&parts, usable, kerf, cfg.level);
+        // Stock offcuts first, largest first. Their edges are already cut, so no trim.
+        let mut stock: Vec<&StockOffcut> = cfg
+            .stock_offcuts
+            .iter()
+            .filter(|o| o.material_id == material_id)
+            .collect();
+        stock.sort_by(|a, b| {
+            (mm(b.length_mm) * mm(b.width_mm))
+                .cmp(&(mm(a.length_mm) * mm(a.width_mm)))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        let mut trial: Vec<SheetLayout> = Vec::new();
+        let mut rest = parts.clone();
+        for o in &stock {
+            if rest.is_empty() {
+                break;
+            }
+            let (ol, ow) = (mm(o.length_mm), mm(o.width_mm));
+            let region = Rect {
+                x: 0,
+                y: 0,
+                w: ol + kerf,
+                h: ow + kerf,
+            };
+            let (sheet, left) = best_fill(&rest, region, kerf, cfg.level);
+            if sheet.placements.is_empty() {
+                continue;
+            }
+            rest = left;
+            let placed: i64 = sheet.placements.iter().map(|p| p.w * p.h).sum();
+            trial.push(SheetLayout {
+                index: 0,
+                material_id: material_id.to_string(),
+                material_name: material.name.clone(),
+                sheet_length: ol,
+                sheet_width: ow,
+                trim: 0,
+                kerf,
+                offcuts: offcuts_from(
+                    &sheet.free,
+                    ol,
+                    ow,
+                    mm(cfg.min_offcut_length_mm),
+                    mm(cfg.min_offcut_width_mm),
+                ),
+                placements: sheet.placements,
+                cuts: vec![],
+                utilization: placed as f64 / (ol * ow) as f64,
+                offcut_id: Some(o.id.clone()),
+            });
+        }
+        // Use the offcuts only if they mean fewer new sheets; otherwise they stay
+        // in stock for a job where they help.
+        let open = if trial.is_empty() {
+            best_packing(&parts, usable, kerf, cfg.level)
+        } else {
+            let baseline = best_packing(&parts, usable, kerf, cfg.level);
+            let with = if rest.is_empty() {
+                vec![]
+            } else {
+                best_packing(&rest, usable, kerf, cfg.level)
+            };
+            if with.len() < baseline.len() {
+                sheets_saved.push(SheetsSaved {
+                    material_id: material_id.to_string(),
+                    sheets: (baseline.len() - with.len()) as u32,
+                });
+                for mut layout in trial.drain(..) {
+                    layout.index = sheets.len() as u32 + 1;
+                    match validate_layout(&layout) {
+                        Ok(cuts) => layout.cuts = cuts,
+                        Err(e) => errors.extend(e),
+                    }
+                    sheets.push(layout);
+                }
+                with
+            } else {
+                baseline
+            }
+        };
         let usable_area = ((l - 2 * trim) * (wd - 2 * trim)) as f64;
         for s in open {
             let placed: i64 = s.placements.iter().map(|p| p.w * p.h).sum();
@@ -176,6 +274,7 @@ pub fn nest_panels(
                 placements: s.placements,
                 cuts: vec![],
                 utilization: placed as f64 / usable_area,
+                offcut_id: None,
             };
             match validate_layout(&layout) {
                 Ok(cuts) => layout.cuts = cuts,
@@ -191,6 +290,7 @@ pub fn nest_panels(
     Ok(NestResult {
         version: NESTING_VERSION.into(),
         sheets,
+        sheets_saved,
     })
 }
 
@@ -239,6 +339,67 @@ fn best_packing(
         }
     }
     best.map(|(s, _)| s).unwrap_or_default()
+}
+
+/// Put as much part area as possible on one fixed region (a stock offcut),
+/// trying the same strategies as `best_packing`. Returns the filled region and
+/// the parts that did not go on it, in their original order.
+fn best_fill(
+    parts: &[PartInstance],
+    region: Rect,
+    kerf: Len,
+    level: NestLevel,
+) -> (OpenSheet, Vec<PartInstance>) {
+    let (sorts, fits, splits): (&[SortFn], &[FitRule], &[SplitRule]) = match level {
+        NestLevel::Basic => (&SORTS[..1], &FITS[..1], &SPLITS[..1]),
+        NestLevel::Standard => (&SORTS[..1], &FITS, &SPLITS),
+        NestLevel::Advanced => (&SORTS, &FITS, &SPLITS),
+    };
+    let mut best: Option<(OpenSheet, i64)> = None;
+    for sort in sorts {
+        let mut ordered = parts.to_vec();
+        ordered.sort_by(|a, b| sort(a, b).then_with(|| a.key.cmp(&b.key)));
+        for &fit in fits {
+            for &split in splits {
+                let mut sheet = OpenSheet {
+                    placements: vec![],
+                    free: vec![region],
+                };
+                for part in &ordered {
+                    let Some(c) = find_best(part, std::slice::from_ref(&sheet.free), kerf, fit)
+                    else {
+                        continue;
+                    };
+                    let r = sheet.free[c.rect];
+                    sheet.placements.push(Placement {
+                        key: part.key.clone(),
+                        panel_id: part.panel_id.clone(),
+                        label: part.label.clone(),
+                        x: r.x,
+                        y: r.y,
+                        w: c.w,
+                        h: c.h,
+                        rotated: c.rotated,
+                        grain: part.grain,
+                    });
+                    let pieces = split_free(r, c.w + kerf, c.h + kerf, split);
+                    sheet.free.splice(c.rect..=c.rect, pieces);
+                }
+                let area: i64 = sheet.placements.iter().map(|p| p.w * p.h).sum();
+                if best.as_ref().is_none_or(|(_, a)| area > *a) {
+                    best = Some((sheet, area));
+                }
+            }
+        }
+    }
+    let (sheet, _) = best.expect("at least one strategy");
+    let placed: BTreeSet<&str> = sheet.placements.iter().map(|p| p.key.as_str()).collect();
+    let rest = parts
+        .iter()
+        .filter(|p| !placed.contains(p.key.as_str()))
+        .cloned()
+        .collect();
+    (sheet, rest)
 }
 
 /// One greedy guillotine pass. Every part must already be known to fit an empty sheet.

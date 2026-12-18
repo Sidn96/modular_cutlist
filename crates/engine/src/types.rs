@@ -84,6 +84,59 @@ pub struct CabinetConfig {
     pub drawer_side_clearance_mm: f64,
     #[serde(default)]
     pub hardware: HardwarePrices,
+    /// Laminate pressed onto the faces (none = bare or pre-laminated board).
+    #[serde(default)]
+    pub finish: Finish,
+    /// Blind corner unit: width of the fixed front panel that sits behind the
+    /// neighbouring run. 0 = an ordinary cabinet.
+    #[serde(default)]
+    pub blind_width_mm: f64,
+    #[serde(default)]
+    pub blind_side: BlindSide,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BlindSide {
+    #[default]
+    Left,
+    Right,
+}
+
+/// Which outer side faces of the carcass people see (and get the exterior laminate).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ExposedSides {
+    #[default]
+    Both,
+    Left,
+    Right,
+    None,
+}
+
+/// Face finish. Exterior laminate goes on the faces people see (front of doors,
+/// drawer fronts, blind panels and plinth, outer face of exposed sides);
+/// interior (liner) laminate on every other face of the carcass, shelves,
+/// partitions and the back of fronts. Backs and drawer boxes are left bare.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Finish {
+    pub exterior: Option<SheetMaterial>,
+    pub interior: Option<SheetMaterial>,
+    pub exposed_sides: ExposedSides,
+    /// Laminate is cut this much larger on every edge and trimmed flush after pressing.
+    pub overhang_mm: f64,
+}
+
+impl Default for Finish {
+    fn default() -> Self {
+        Self {
+            exterior: None,
+            interior: None,
+            exposed_sides: ExposedSides::Both,
+            overhang_mm: 5.0,
+        }
+    }
 }
 
 fn default_drawer_front_height() -> f64 {
@@ -173,6 +226,12 @@ pub enum PanelRole {
     /// Front and back of the drawer box, between the drawer sides.
     DrawerEnd,
     DrawerBottom,
+    /// Laminate piece pressed onto a board face.
+    Laminate,
+    /// Fixed front panel of a blind corner unit.
+    BlindPanel,
+    /// Filler strip that closes the gap between a cabinet run and the wall.
+    Filler,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -236,6 +295,19 @@ pub struct NestConfig {
     /// How many packing strategies to try. Missing in older saved designs = advanced.
     #[serde(default)]
     pub level: NestLevel,
+    /// Offcuts in stock to cut from before opening new sheets. Length runs
+    /// along the grain. Missing in older saved designs = none.
+    #[serde(default)]
+    pub stock_offcuts: Vec<StockOffcut>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StockOffcut {
+    pub id: String,
+    pub material_id: String,
+    pub length_mm: f64,
+    pub width_mm: f64,
 }
 
 /// Nesting search depth. Every level produces valid guillotine layouts; higher
@@ -308,6 +380,9 @@ pub struct SheetLayout {
     pub cuts: Vec<Cut>,
     /// Part area / usable (trimmed) sheet area, 0..1. Display only.
     pub utilization: f64,
+    /// Set when this layout is cut from a stock offcut rather than a new sheet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offcut_id: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -315,6 +390,17 @@ pub struct SheetLayout {
 pub struct NestResult {
     pub version: String,
     pub sheets: Vec<SheetLayout>,
+    /// New sheets avoided per material by cutting from stock offcuts. Offcuts are
+    /// only used for a material when they lower its new-sheet count.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sheets_saved: Vec<SheetsSaved>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SheetsSaved {
+    pub material_id: String,
+    pub sheets: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -329,7 +415,14 @@ pub struct BomMaterialLine {
     pub part_area: i64,
     /// Share of bought sheet area not in parts, in basis points (1/100 %).
     pub waste_bp: i64,
+    /// New sheets only: parts cut from stock offcuts cost nothing extra.
     pub cost: Paise,
+    pub offcuts_used: i64,
+    /// New sheets avoided by cutting from stock offcuts.
+    #[serde(default)]
+    pub sheets_saved: i64,
+    /// Share of the sheet price that the used offcuts represent (money saved).
+    pub offcut_value: Paise,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -342,7 +435,12 @@ pub struct Bom {
     pub total_cost: Paise,
     pub hardware: Vec<HardwareLine>,
     pub hardware_cost: Paise,
-    /// total_cost + hardware_cost.
+    /// Running length of countertop over base cabinet runs (room layout only).
+    pub countertop_length: Len,
+    pub countertop_cost: Paise,
+    /// Value of stock offcuts used instead of new sheets (not part of the totals).
+    pub offcut_value: Paise,
+    /// total_cost + hardware_cost + countertop_cost.
     pub grand_total: Paise,
 }
 
@@ -357,6 +455,97 @@ pub struct PlanInput {
     /// `cabinet`. Missing in older saved designs = none.
     #[serde(default)]
     pub extra_cabinets: Vec<CabinetConfig>,
+    /// Cabinets placed along the walls of a room. None = cabinets side by side.
+    #[serde(default)]
+    pub layout: Option<RoomLayout>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum WallSide {
+    Back,
+    Left,
+    Right,
+}
+
+/// A window, door, pipe or socket measured on site. Recorded for the designer;
+/// the engine does not move cabinets around it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Opening {
+    pub kind: String,
+    pub from_left_mm: f64,
+    pub width_mm: f64,
+    pub from_floor_mm: f64,
+    pub height_mm: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Wall {
+    pub name: String,
+    pub side: WallSide,
+    pub length_mm: f64,
+    #[serde(default)]
+    pub height_mm: f64,
+    #[serde(default)]
+    pub openings: Vec<Opening>,
+}
+
+/// Where one cabinet goes: which wall, and how high its bottom sits (0 = on
+/// the floor; wall units hang higher). Cabinets on a wall run in project order,
+/// starting at the corner.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CabinetPlacement {
+    pub wall: usize,
+    #[serde(default)]
+    pub elevation_mm: f64,
+}
+
+/// Straight (back wall), L (back + left or right) or U (left, back, right).
+/// The back wall's run starts in the left corner and owns the corners; side
+/// walls' runs start in front of the back wall's cabinets.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomLayout {
+    pub walls: Vec<Wall>,
+    /// One per cabinet, in project order.
+    pub placements: Vec<CabinetPlacement>,
+    /// A gap up to this wide is closed with a filler strip; a wider one is left open.
+    #[serde(default = "default_max_filler")]
+    pub max_filler_mm: f64,
+    /// Rupees per running metre of countertop on base runs (0 = not priced).
+    #[serde(default)]
+    pub countertop_price_per_meter: f64,
+}
+
+fn default_max_filler() -> f64 {
+    150.0
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunResult {
+    pub wall: usize,
+    pub wall_name: String,
+    /// true = wall units (bottom above the floor).
+    pub upper: bool,
+    /// Cabinet indexes in the run, corner first.
+    pub cabinets: Vec<usize>,
+    /// Where the run starts, measured along the wall from the back corner.
+    pub start: Len,
+    pub available: Len,
+    pub used: Len,
+    pub filler: Len,
+    pub open: Len,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayoutResult {
+    pub runs: Vec<RunResult>,
+    pub countertop_length: Len,
 }
 
 impl PlanInput {
@@ -373,4 +562,6 @@ pub struct PlanOutput {
     pub cabinet: CabinetResult,
     pub nest: NestResult,
     pub bom: Bom,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<LayoutResult>,
 }

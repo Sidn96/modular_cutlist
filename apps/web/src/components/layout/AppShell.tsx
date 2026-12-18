@@ -7,6 +7,7 @@ import { VerifyBanner } from './VerifyBanner';
 
 const NAV = [
   ['/app', 'Projects'],
+  ['/measure', 'Measure'],
   ['/app/materials', 'Materials'],
   ['/app/inventory', 'Inventory'],
   ['/app/team', 'Team'],
@@ -23,6 +24,12 @@ export function AppShell() {
     if (status === 'loading') void load();
   }, [status, load]);
   useEffect(() => setMenuOpen(false), [location.pathname]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenuOpen(false); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [menuOpen]);
 
   if (status === 'loading') return <PageLoader />;
   if (!me) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />;
@@ -46,15 +53,21 @@ export function AppShell() {
           <NavLink to="/app/profile" className="text-fg/80 hover:text-fg">{me.user.name}</NavLink>
           <button className="text-muted hover:text-fg" onClick={async () => { await logout(); navigate('/login'); }}>Sign out</button>
         </div>
-        <button className="ml-auto rounded-lg border border-line px-3 py-1 text-sm md:hidden" aria-expanded={menuOpen} aria-controls="mobile-nav" onClick={() => setMenuOpen((o) => !o)}>Menu</button>
+        <button className="ml-auto rounded-lg border border-line px-3 py-1 text-sm md:hidden" aria-expanded={menuOpen} aria-controls="mobile-nav" aria-label={menuOpen ? 'Close menu' : undefined} onClick={() => setMenuOpen((o) => !o)}>
+          {menuOpen ? (
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true" className="my-0.5">
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          ) : 'Menu'}
+        </button>
+        {menuOpen && (
+          <nav id="mobile-nav" aria-label="Main" className="absolute inset-x-0 top-full flex max-h-[calc(100dvh-3.5rem)] flex-col gap-1 overflow-y-auto border-b border-line bg-surface p-3 shadow-lg md:hidden">
+            {links}
+            <NavLink to="/app/profile" className="rounded-lg px-3 py-1.5 text-sm text-muted">Profile</NavLink>
+            <button className="rounded-lg px-3 py-1.5 text-left text-sm text-muted" onClick={async () => { await logout(); navigate('/login'); }}>Sign out</button>
+          </nav>
+        )}
       </header>
-      {menuOpen && (
-        <nav id="mobile-nav" aria-label="Main" className="flex flex-col gap-1 border-b border-line bg-surface p-3 md:hidden">
-          {links}
-          <NavLink to="/app/profile" className="rounded-lg px-3 py-1.5 text-sm text-muted">Profile</NavLink>
-          <button className="rounded-lg px-3 py-1.5 text-left text-sm text-muted" onClick={async () => { await logout(); navigate('/login'); }}>Sign out</button>
-        </nav>
-      )}
       <VerifyBanner me={me} />
       <main id="main" className="flex-1">
         <ErrorBoundary>

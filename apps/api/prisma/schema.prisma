@@ -33,6 +33,7 @@ enum ExportFormat {
   bom_csv
   pdf
   layout_dxf
+  labels_pdf
 }
 
 enum ExportStatus {
@@ -223,6 +224,9 @@ model Project {
   currentRevision Int               @default(0) @map("current_revision")
   archivedAt      DateTime?         @map("archived_at")
   deletedAt       DateTime?         @map("deleted_at")
+  /// Revision whose cut was recorded (offcuts used and produced go into inventory once).
+  cutRevision     Int?              @map("cut_revision")
+  cutAt           DateTime?         @map("cut_at")
   createdBy       String            @map("created_by") @db.Uuid
   createdAt       DateTime          @default(now()) @map("created_at")
   updatedAt       DateTime          @updatedAt @map("updated_at")

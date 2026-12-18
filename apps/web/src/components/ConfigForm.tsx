@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import {
-  CABINET_PRESETS, cabinetErrorField, cabinetFromPreset, cabinetsOf, capNestLevel, NEST_LEVELS,
-  type CabinetConfig, type CabinetPresetId, type HardwarePrices, type NestLevel, type PlanInput, type SheetMaterial, type ValidationError,
+  CABINET_PRESETS, cabinetErrorField, cabinetFromPreset, cabinetsOf, capNestLevel, isLaminate, NEST_LEVELS,
+  type CabinetConfig, type CabinetPresetId, type ExposedSides, type Finish, type HardwarePrices, type NestLevel, type PlanInput, type SheetMaterial, type ValidationError,
 } from '@panelura/contracts';
 import { cabinetAt, updateCabinet } from '../lib/cabinets';
 
@@ -16,10 +16,12 @@ interface Props {
   readOnly?: boolean;
   /** Highest nesting level the plan allows; omit to hide the control. */
   allowedLevel?: NestLevel;
+  /** Extra controls at the end of the cutting section (stock offcuts). */
+  cuttingExtra?: ReactNode;
   onChange: (update: (i: PlanInput) => PlanInput) => void;
 }
 
-export function ConfigForm({ inputs, index = 0, materials, errors, readOnly, allowedLevel, onChange }: Props) {
+export function ConfigForm({ inputs, index = 0, materials, errors, readOnly, allowedLevel, cuttingExtra, onChange }: Props) {
   const config = cabinetAt(inputs, index);
   const count = cabinetsOf(inputs).length;
   const nest = inputs.nest;
@@ -42,8 +44,15 @@ export function ConfigForm({ inputs, index = 0, materials, errors, readOnly, all
     <NumberField key={key} label={label} step={0.5} value={nest[key]} error={messages(key)} disabled={readOnly}
       onChange={(v) => onChange((i) => ({ ...i, nest: { ...i.nest, [key]: v } }))} />
   );
+  const setFinish = <K extends keyof Finish>(key: K, value: Finish[K]) =>
+    onChange((i) => updateCabinet(i, index, (c) => ({ ...c, finish: { ...c.finish, [key]: value } })));
+  // Boards and laminates come from the same catalog; thin materials are laminates.
+  const boards = materials.filter((m) => !isLaminate(m));
+  const laminates = materials.filter(isLaminate);
   // Keep the project's own copy of a material visible even if it was removed from the catalog.
-  const options = (current: SheetMaterial) => (materials.some((m) => m.id === current.id) ? materials : [current, ...materials]);
+  const options = (current: SheetMaterial) => (boards.some((m) => m.id === current.id) ? boards : [current, ...boards]);
+  const lamOptions = (current: SheetMaterial | null) => (!current || laminates.some((m) => m.id === current.id) ? laminates : [current, ...laminates]);
+  const finish = config.finish;
 
   return (
     <form className="config" onSubmit={(e) => e.preventDefault()}>
@@ -76,6 +85,29 @@ export function ConfigForm({ inputs, index = 0, materials, errors, readOnly, all
           onChange={(m) => set('carcassMaterial', m)} />
         <MaterialSelect label="Back" value={config.backMaterial} options={options(config.backMaterial)} error={errorFor('backMaterial')}
           onChange={(m) => set('backMaterial', m)} />
+      </Section>
+
+      <Section title="Finish (laminate)" disabled={readOnly}>
+        <LaminateSelect label="Exterior (fronts, exposed sides)" value={finish.exterior} options={lamOptions(finish.exterior)} error={errorFor('finish.exterior')}
+          onChange={(m) => setFinish('exterior', m)} />
+        <LaminateSelect label="Interior (liner)" value={finish.interior} options={lamOptions(finish.interior)} error={errorFor('finish.interior')}
+          onChange={(m) => setFinish('interior', m)} />
+        {(finish.exterior || finish.interior) && (
+          <>
+            <label className="field">
+              <span>Exposed sides</span>
+              <select value={finish.exposedSides} onChange={(e) => setFinish('exposedSides', e.target.value as ExposedSides)}>
+                <option value="both">Both sides</option>
+                <option value="left">Left side only</option>
+                <option value="right">Right side only</option>
+                <option value="none">None (between other units)</option>
+              </select>
+            </label>
+            <NumberField label="Laminate overhang per edge" step={0.5} value={finish.overhangMm} error={errorFor('finish.overhangMm')} disabled={readOnly}
+              onChange={(v) => setFinish('overhangMm', v)} />
+          </>
+        )}
+        {laminates.length === 0 && <p className="note">Add laminates (up to 3 mm thick) under Materials to price them here.</p>}
       </Section>
 
       <Section title="Back" disabled={readOnly}>
@@ -118,6 +150,16 @@ export function ConfigForm({ inputs, index = 0, materials, errors, readOnly, all
         {config.drawerCount > 0 && config.doorCount > 0 && num('drawerFrontHeightMm', 'Drawer front height')}
         {config.drawerCount > 0 && num('drawerSideClearanceMm', 'Runner space per side', 0.5)}
         {(config.doorCount > 0 || config.drawerCount > 0) && num('doorGapMm', 'Gap between fronts', 0.5)}
+        {num('blindWidthMm', 'Blind corner panel width (0 = none)')}
+        {config.blindWidthMm > 0 && (
+          <label className="field">
+            <span>Blind panel side</span>
+            <select value={config.blindSide} onChange={(e) => set('blindSide', e.target.value as CabinetConfig['blindSide'])}>
+              <option value="left">Left (corner on the left)</option>
+              <option value="right">Right (corner on the right)</option>
+            </select>
+          </label>
+        )}
       </Section>
 
       <Section title="Edge banding" disabled={readOnly}>
@@ -156,6 +198,7 @@ export function ConfigForm({ inputs, index = 0, materials, errors, readOnly, all
             </select>
           </div>
         )}
+        {cuttingExtra}
       </Section>
     </form>
   );
@@ -201,6 +244,21 @@ function MaterialSelect({ label, value, options, error, onChange }: {
   );
 }
 
+function LaminateSelect({ label, value, options, error, onChange }: {
+  label: string; value: SheetMaterial | null; options: SheetMaterial[]; error: string; onChange: (m: SheetMaterial | null) => void;
+}) {
+  return (
+    <label className={`field${error ? ' invalid' : ''}`}>
+      <span>{label}</span>
+      <select value={value?.id ?? ''} aria-label={label} onChange={(e) => onChange(options.find((m) => m.id === e.target.value) ?? null)}>
+        <option value="">None</option>
+        {options.map((m) => <option key={m.id} value={m.id}>{m.name} — ₹{m.pricePerSheet}/sheet</option>)}
+      </select>
+      {error && <em className="err">{error}</em>}
+    </label>
+  );
+}
+
 /** Fields the engine cannot receive (JSON has no NaN): report them here instead. */
 export function nonFiniteErrors(inputs: PlanInput): ValidationError[] {
   const out: ValidationError[] = [];
@@ -211,7 +269,21 @@ export function nonFiniteErrors(inputs: PlanInput): ValidationError[] {
     const push = (k: string) => out.push({ field: cabinetErrorField(i, cabinets.length, k), message: `${label}Enter a number.` });
     for (const [k, v] of Object.entries(c)) if (bad(v)) push(k);
     for (const [k, v] of Object.entries(c.hardware ?? {})) if (bad(v)) push(`hardware.${k}`);
+    if (bad(c.finish?.overhangMm)) push('finish.overhangMm');
   });
   for (const [k, v] of Object.entries(inputs.nest)) if (bad(v)) out.push({ field: k, message: 'Enter a number.' });
+  const l = inputs.layout;
+  if (l) {
+    l.walls.forEach((w, i) => {
+      if (bad(w.lengthMm)) out.push({ field: `layout.walls.${i}.lengthMm`, message: `${w.name}: enter the wall length.` });
+      if (bad(w.heightMm)) out.push({ field: `layout.walls.${i}.heightMm`, message: `${w.name}: enter the wall height.` });
+      w.openings.forEach((o, j) => {
+        if ([o.fromLeftMm, o.widthMm, o.fromFloorMm, o.heightMm].some(bad)) out.push({ field: `layout.walls.${i}.openings.${j}`, message: `${w.name}: enter every size of the ${o.kind.toLowerCase()}.` });
+      });
+    });
+    l.placements.forEach((p, i) => { if (bad(p.elevationMm)) out.push({ field: `layout.placements.${i}.elevationMm`, message: `Cabinet ${i + 1}: enter its height from the floor.` }); });
+    if (bad(l.maxFillerMm)) out.push({ field: 'layout.maxFillerMm', message: 'Enter the largest filler width.' });
+    if (bad(l.countertopPricePerMeter)) out.push({ field: 'layout.countertopPricePerMeter', message: 'Enter the countertop price.' });
+  }
   return out;
 }

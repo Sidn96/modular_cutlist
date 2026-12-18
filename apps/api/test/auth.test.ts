@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { STARTER_MATERIALS } from '@panelura/contracts';
 import { Client, makeApp, tokenFrom, type TestApp } from './helpers.js';
 
 let t: TestApp;
@@ -14,7 +15,7 @@ describe('auth', () => {
     expect(me.role).toBe('owner');
     expect(me.plan).toBe('free');
     expect(me.user.emailVerified).toBe(false);
-    expect((await c.get('/v1/materials')).json()).toHaveLength(5);
+    expect((await c.get('/v1/materials')).json()).toHaveLength(STARTER_MATERIALS.length);
   });
 
   it('rejects a duplicate email', async () => {

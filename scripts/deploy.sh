@@ -4,6 +4,8 @@
 #   scripts/deploy.sh staging
 #   scripts/deploy.sh production --yes-production    # only after staging acceptance and written go-live approval
 # Reads /etc/panelura/<target>.compose.env (templates in infrastructure/deployment/). Never prints secrets.
+# On a machine without root (e.g. a Mac behind a Cloudflare Tunnel) override the folders:
+#   PANELURA_ENV_DIR=~/.panelura PANELURA_BACKUP_DIR=~/.panelura/backups scripts/deploy.sh staging
 set -euo pipefail
 
 target="${1:-}"
@@ -16,7 +18,8 @@ if [[ "$target" == production && "${2:-}" != --yes-production ]]; then
   exit 2
 fi
 
-compose_env="/etc/panelura/${target}.compose.env"
+env_dir="${PANELURA_ENV_DIR:-/etc/panelura}"
+compose_env="$env_dir/${target}.compose.env"
 [[ -r "$compose_env" ]] || { echo "Missing $compose_env (copy infrastructure/deployment/${target}.compose.env.example)." >&2; exit 1; }
 value() { grep -E "^$1=" "$2" | tail -n1 | cut -d= -f2- || true; }
 api_env="$(value API_ENV_FILE "$compose_env")"
@@ -38,7 +41,7 @@ echo "==> database up"
 dc up -d postgres 2>/dev/null || true   # no-op for a managed database
 
 echo "==> backup before migrating"
-backup_dir="/var/backups/panelura/${target}"
+backup_dir="${PANELURA_BACKUP_DIR:-/var/backups/panelura}/${target}"
 mkdir -p "$backup_dir"
 backup="$backup_dir/panelura-$(date -u +%Y%m%dT%H%M%SZ).dump"
 migrate_url="$(value DATABASE_URL_MIGRATE "$api_env")"

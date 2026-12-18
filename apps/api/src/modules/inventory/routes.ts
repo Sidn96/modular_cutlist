@@ -7,6 +7,9 @@ import { withOrg } from '../../db.js';
 import { audit } from '../../lib/audit.js';
 import { conflict, notFound, paymentRequired } from '../../lib/errors.js';
 import { entitlementsOf, requireRole } from '../../plugins/auth.js';
+import { capNestLevel, type PlanInput } from '@panelura/contracts';
+import * as engine from '../../lib/engine.js';
+import { AppError } from '../../lib/errors.js';
 
 const STAFF = ['owner', 'admin', 'designer', 'workshop'] as const;
 
@@ -155,4 +158,96 @@ export async function inventoryRoutes(app: FastifyInstance, ctx: AppContext) {
     });
     return reply.status(204).send();
   });
+
+  /**
+   * Record that a revision was cut: the stock offcuts it planned on are used
+   * up, every reusable offcut its layouts leave goes into stock (so the next
+   * job nests on it first), and optionally the new sheets come off stock. Once
+   * per revision. The server re-plans the saved revision; nothing about the
+   * layout is taken from the client.
+   */
+  r.post(
+    '/projects/:id/cut',
+    { schema: { tags, params: z.object({ id: z.uuid() }), body: z.object({ revision: z.number().int().min(1).optional(), consumeSheets: z.boolean().default(false) }) } },
+    async (req, reply) => {
+      const a = requireInventory(req, 'full');
+      const ent = entitlementsOf(a);
+      const result = await withOrg(ctx.prisma, a.orgId, async (tx) => {
+        const project = await tx.project.findFirst({ where: { id: req.params.id, deletedAt: null } });
+        if (!project) throw notFound('Project');
+        // One cut record per project at a time: concurrent requests queue here.
+        await tx.$queryRaw`SELECT id FROM projects WHERE id = ${project.id}::uuid FOR UPDATE`;
+        const number = req.body.revision ?? project.currentRevision;
+        const fresh = await tx.project.findUniqueOrThrow({ where: { id: project.id } });
+        if (fresh.cutRevision === number) throw conflict('already_cut', `Revision ${number} is already marked as cut.`);
+        const rev = await tx.projectRevision.findUnique({ where: { projectId_number: { projectId: project.id, number } } });
+        if (!rev) throw notFound('Revision');
+
+        const saved = rev.inputs as unknown as PlanInput;
+        const inputs: PlanInput = { ...saved, nest: { ...saved.nest, level: capNestLevel(saved.nest.level, ent.nestingLevel) } };
+        const planned = engine.plan(inputs);
+        if (!planned.ok) throw new AppError(422, 'invalid_design', 'This revision has design errors. Fix them before marking it cut.', planned.errors);
+        const plan = planned.value;
+
+        // Catalog materials by code (the design's material id).
+        const materials = await tx.material.findMany({ select: { id: true, code: true, name: true } });
+        const byCode = new Map(materials.map((m) => [m.code, m]));
+
+        // 1. Stock offcuts the plan cut from must still be free (or reserved for this project).
+        const usedIds = plan.nest.sheets.flatMap((s) => (s.offcutId ? [s.offcutId] : []));
+        if (usedIds.length > 0) {
+          const rows = await tx.offcut.findMany({ where: { id: { in: usedIds } }, include: { reservation: true } });
+          const bad = usedIds.filter((id) => {
+            const o = rows.find((x) => x.id === id);
+            return !o || !(o.status === 'available' || (o.status === 'reserved' && o.reservation?.projectId === project.id));
+          });
+          if (bad.length > 0) {
+            throw conflict('offcut_unavailable', `${bad.length} offcut(s) this plan uses are no longer in stock. Refresh the offcuts in the editor and save again.`, { offcutIds: bad });
+          }
+          await tx.offcutReservation.deleteMany({ where: { offcutId: { in: usedIds } } });
+          await tx.offcut.updateMany({ where: { id: { in: usedIds } }, data: { status: 'consumed' } });
+        }
+
+        // 2. New offcuts from every layout (x runs along the sheet length and grain).
+        let added = 0;
+        let skipped = 0;
+        for (const s of plan.nest.sheets) {
+          const m = byCode.get(s.materialId);
+          if (!m) {
+            skipped += s.offcuts.length;
+            continue;
+          }
+          for (const o of s.offcuts) {
+            await tx.offcut.create({
+              data: { orgId: a.orgId, materialId: m.id, lengthMm: o.w / 10, widthMm: o.h / 10, note: `${project.name} r${number}, ${s.offcutId ? 'offcut' : 'sheet'} ${s.index}`.slice(0, 300) },
+            });
+            added++;
+          }
+        }
+
+        // 3. Optionally take the new sheets off stock, refusing to go below zero.
+        const sheetsConsumed: { code: string; sheets: number }[] = [];
+        if (req.body.consumeSheets) {
+          for (const line of plan.bom.materials.filter((l) => l.sheets > 0)) {
+            const m = byCode.get(line.materialId);
+            if (!m) throw conflict('unknown_material', `${line.name} is not in the catalog, so its stock cannot be updated.`);
+            const item = await tx.stockItem.upsert({ where: { orgId_materialId: { orgId: a.orgId, materialId: m.id } }, create: { orgId: a.orgId, materialId: m.id }, update: {} });
+            await tx.$queryRaw`SELECT id FROM stock_items WHERE id = ${item.id}::uuid FOR UPDATE`;
+            const locked = await tx.stockItem.findUniqueOrThrow({ where: { id: item.id } });
+            if (locked.quantity < line.sheets) {
+              throw conflict('insufficient_stock', `Only ${locked.quantity} sheet(s) of ${m.name} in stock; this cut needs ${line.sheets}.`, { available: locked.quantity, code: m.code });
+            }
+            await tx.inventoryTxn.create({ data: { orgId: a.orgId, stockItemId: item.id, delta: -line.sheets, reason: 'consume', note: `${project.name} r${number}`.slice(0, 300), projectId: project.id, createdBy: a.userId } });
+            await tx.stockItem.update({ where: { id: item.id }, data: { quantity: { decrement: line.sheets } } });
+            sheetsConsumed.push({ code: m.code, sheets: line.sheets });
+          }
+        }
+
+        await tx.project.update({ where: { id: project.id }, data: { cutRevision: number, cutAt: new Date() } });
+        await audit(tx, { orgId: a.orgId, actorId: a.userId, action: 'project.cut', entity: 'project', entityId: project.id, detail: { revision: number, offcutsUsed: usedIds.length, offcutsAdded: added, sheetsConsumed } });
+        return { revision: number, offcutsUsed: usedIds.length, offcutsAdded: added, offcutsSkipped: skipped, sheetsConsumed, offcutValue: plan.bom.offcutValue };
+      });
+      return reply.status(201).send(result);
+    },
+  );
 }

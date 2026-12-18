@@ -16,3 +16,4 @@
 | 0012 | [Resend for transactional email](0012-transactional-email-resend.md) |
 | 0013 | [Billing state machine](0013-billing-state-machine.md) |
 | 0014 | [Additive contract fields, multi-cabinet projects](0014-additive-contract-fields.md) |
+| 0015 | [Workshop features: labels, offcut reuse, room layout, laminate, site measure](0015-workshop-features.md) |

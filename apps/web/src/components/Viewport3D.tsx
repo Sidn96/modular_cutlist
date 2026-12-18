@@ -17,10 +17,13 @@ const COLORS: Record<PanelRole, string> = {
   drawerSide: '#cfae80',
   drawerEnd: '#cfae80',
   drawerBottom: '#a98a62',
+  laminate: '#efe3cf',
+  blindPanel: '#e8dcc6',
+  filler: '#e8dcc6',
 };
 
 /** Fronts hide the interior; the "Doors" toggle hides them all. */
-const FRONTS: PanelRole[] = ['door', 'drawerFront'];
+const FRONTS: PanelRole[] = ['door', 'drawerFront', 'blindPanel'];
 
 /** Internal units (0.1 mm) to scene metres. */
 const S = 1 / (SCALE * 1000);

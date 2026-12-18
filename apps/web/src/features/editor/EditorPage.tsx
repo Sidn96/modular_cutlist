@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { cabinetsOf, capNestLevel, normalizePlanInput, projectMaterials, type PlanInput, type ProjectDetail, type SheetMaterial, type ValidationError } from '@panelura/contracts';
 import { api, ApiError, errorMessage } from '../../lib/api';
 import { EngineClient, type PlanResult } from '../../lib/engine/client';
@@ -11,12 +11,14 @@ import { SheetView } from '../../components/SheetView';
 import { Button, ErrorBanner, PageLoader, Spinner, UpgradeCard } from '../../components/common/ui';
 import { BomTable, ExportsPanel, HistoryPanel, SharePanel } from './panels';
 import { CabinetBar } from './CabinetBar';
+import { OffcutStock } from './OffcutStock';
+import { RoomPanel } from './RoomPanel';
 
 const Viewport3D = lazy(() => import('../../components/Viewport3D').then((m) => ({ default: m.Viewport3D })));
 
-type Tab = '3d' | 'cutlist' | 'sheets' | 'bom' | 'exports' | 'history' | 'share';
+type Tab = '3d' | 'room' | 'cutlist' | 'sheets' | 'bom' | 'exports' | 'history' | 'share';
 const TABS: [Tab, string][] = [
-  ['3d', '3D'], ['cutlist', 'Cut list'], ['sheets', 'Sheets'], ['bom', 'Materials & cost'],
+  ['3d', '3D'], ['room', 'Room'], ['cutlist', 'Cut list'], ['sheets', 'Sheets'], ['bom', 'Materials & cost'],
   ['exports', 'Exports'], ['history', 'History'], ['share', 'Share'],
 ];
 const AUTOSAVE_MS = 1500;
@@ -29,14 +31,19 @@ export function EditorPage() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [materials, setMaterials] = useState<SheetMaterial[]>([]);
   const [plan, setPlan] = useState<PlanResult | null>(null);
-  const [tab, setTab] = useState<Tab>(me.entitlements.view3d ? '3d' : 'cutlist');
+  // A part label's QR code opens /app/projects/<id>?part=<panel id>: show that part in the cut list.
+  const [search] = useSearchParams();
+  const part = search.get('part');
+  const [tab, setTab] = useState<Tab>(part ? 'cutlist' : me.entitlements.view3d ? '3d' : 'cutlist');
   const [selected, setSelected] = useState(0);
+  const [cutRevision, setCutRevision] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     setLoadError(null);
     try {
       const [p, mats] = await Promise.all([api<ProjectDetail>(`/v1/projects/${id}`), api<SheetMaterial[]>('/v1/materials')]);
       useEditor.getState().load({ ...p, inputs: normalizePlanInput(p.inputs) });
+      setCutRevision(p.cutRevision ?? null);
       // Keep only engine fields; catalog-only ones (dbId, supplier) stay out of project inputs.
       setMaterials(mats.map(({ id: code, name, thicknessMm, sheetLengthMm, sheetWidthMm, hasGrain, pricePerSheet }) => ({ id: code, name, thicknessMm, sheetLengthMm, sheetWidthMm, hasGrain, pricePerSheet })));
     } catch (e) {
@@ -131,7 +138,8 @@ export function EditorPage() {
           </div>
         </div>
         <CabinetBar inputs={inputs} selected={sel} errors={errors} readOnly={!canEdit} onSelect={setSelected} onChange={ed.edit} />
-        <ConfigForm inputs={inputs} index={sel} materials={materials} errors={errors} readOnly={!canEdit} allowedLevel={allowedLevel} onChange={ed.edit} />
+        <ConfigForm inputs={inputs} index={sel} materials={materials} errors={errors} readOnly={!canEdit} allowedLevel={allowedLevel} onChange={ed.edit}
+          cuttingExtra={<OffcutStock inputs={inputs} me={me} projectId={ed.projectId!} readOnly={!canEdit} onChange={ed.edit} />} />
       </aside>
 
       <main>
@@ -162,10 +170,11 @@ export function EditorPage() {
         <section className="panel">
           {tab === '3d' && !me.entitlements.view3d && <UpgradeCard plan="Basic" title="3D visualization" body="See the assembled cabinet in 3D, orbit around it and check panel positions before cutting. The cut list, sheet layouts and costs stay available on Free." />}
           {tab === '3d' && me.entitlements.view3d && (out ? <Suspense fallback={<PageLoader />}><Viewport3D boxes={out.cabinet.boxes} /></Suspense> : <Waiting errors={errors} />)}
-          {tab === 'cutlist' && (out ? <CutListTable panels={out.cabinet.panels} materials={projectMaterials(inputs)} /> : <Waiting errors={errors} />)}
+          {tab === 'room' && <RoomPanel inputs={inputs} result={out?.layout ?? null} errors={errors} readOnly={!canEdit} onChange={ed.edit} />}
+          {tab === 'cutlist' && (out ? <CutListTable panels={out.cabinet.panels} materials={projectMaterials(inputs)} highlight={part} /> : <Waiting errors={errors} />)}
           {tab === 'sheets' && (out ? <SheetView sheets={out.nest.sheets} /> : <Waiting errors={errors} />)}
           {tab === 'bom' && (out ? <BomTable bom={out.bom} bandThicknessMm={cabinetCount > 1 ? undefined : inputs.cabinet.edgeBandThicknessMm} /> : <Waiting errors={errors} />)}
-          {tab === 'exports' && <ExportsPanel projectId={ed.projectId!} revision={ed.revision} me={me} dirty={ed.saveState !== 'saved'} valid={Boolean(out)} />}
+          {tab === 'exports' && <ExportsPanel projectId={ed.projectId!} revision={ed.revision} me={me} dirty={ed.saveState !== 'saved'} valid={Boolean(out)} cutRevision={cutRevision} onCut={setCutRevision} />}
           {tab === 'history' && <HistoryPanel projectId={ed.projectId!} revision={ed.revision} canEdit={canEdit} onRestored={load} />}
           {tab === 'share' && <SharePanel projectId={ed.projectId!} projectName={ed.name} />}
         </section>

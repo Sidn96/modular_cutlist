@@ -7,6 +7,7 @@ pub mod cabinet;
 pub mod csv;
 pub mod dxf;
 pub mod error;
+pub mod layout;
 pub mod nesting;
 pub mod types;
 pub mod units;
@@ -26,7 +27,12 @@ pub const MAX_CABINETS: usize = 50;
 pub fn project_materials(input: &PlanInput) -> EngineResult<Vec<SheetMaterial>> {
     let mut out: Vec<SheetMaterial> = Vec::new();
     for c in input.cabinets() {
-        for m in [&c.carcass_material, &c.back_material] {
+        let finishes = [&c.finish.exterior, &c.finish.interior];
+        let used = [Some(&c.carcass_material), Some(&c.back_material)]
+            .into_iter()
+            .chain(finishes.into_iter().map(|f| f.as_ref()))
+            .flatten();
+        for m in used {
             match out.iter().find(|x| x.id == m.id) {
                 Some(x) if x != m => {
                     return Err(vec![ValidationError::new(
@@ -89,15 +95,30 @@ pub fn plan(input: &PlanInput) -> EngineResult<PlanOutput> {
         .zip(&configs)
         .map(|(r, c)| bom::edge_band_cost(r.edge_band_length, c.edge_band_price_per_meter))
         .sum();
-    let cabinet = cabinet::combine(results, &configs);
+    let room = match &input.layout {
+        Some(l) => Some(layout::plan_layout(l, &configs)?),
+        None => None,
+    };
+    let mut cabinet = cabinet::combine(results, &configs, room.as_ref().map(|r| &r.poses[..]));
+    let mut countertop = (0, 0);
+    if let (Some(r), Some(l)) = (&room, &input.layout) {
+        cabinet.panels.extend(r.panels.iter().cloned());
+        cabinet.boxes.extend(r.boxes.iter().cloned());
+        let len = r.result.countertop_length;
+        countertop = (
+            len,
+            layout::countertop_cost(len, l.countertop_price_per_meter),
+        );
+    }
     let nest = nesting::nest_panels(&cabinet.panels, &materials, &input.nest)?;
-    let bom = bom::compute_bom(&materials, &cabinet, &nest, edge_band_cost)?;
+    let bom = bom::compute_bom(&materials, &cabinet, &nest, edge_band_cost, countertop)?;
     Ok(PlanOutput {
         engine_version: ENGINE_VERSION.into(),
         contract_version: CONTRACT_VERSION,
         cabinet,
         nest,
         bom,
+        layout: room.map(|r| r.result),
     })
 }
 

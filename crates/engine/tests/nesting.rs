@@ -185,6 +185,7 @@ fn layout(placements: Vec<Placement>, kerf: i64) -> SheetLayout {
         offcuts: vec![],
         cuts: vec![],
         utilization: 0.0,
+        offcut_id: None,
     }
 }
 

@@ -1,0 +1,11 @@
+{
+  "name": "Panelura",
+  "short_name": "Panelura",
+  "description": "Cabinet design, cut lists and site measurement.",
+  "start_url": "/measure",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0B0F17",
+  "theme_color": "#0B0F17",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

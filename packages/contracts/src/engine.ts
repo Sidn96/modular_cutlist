@@ -48,7 +48,32 @@ export interface CabinetConfig {
   /** Runner space on each side of a drawer box. */
   drawerSideClearanceMm: number;
   hardware: HardwarePrices;
+  /** Laminate on the faces; no laminates = bare or pre-laminated board. */
+  finish: Finish;
+  /** Blind corner unit: width of the fixed front panel (0 = ordinary cabinet). */
+  blindWidthMm: number;
+  blindSide: BlindSide;
 }
+
+export type BlindSide = 'left' | 'right';
+export type ExposedSides = 'both' | 'left' | 'right' | 'none';
+
+/**
+ * Exterior laminate: front of doors, drawer fronts, blind panels, plinth and
+ * fillers, and the outer face of exposed sides. Interior (liner): every other
+ * face of the carcass, shelves, partitions and the back of fronts.
+ */
+export interface Finish {
+  exterior: SheetMaterial | null;
+  interior: SheetMaterial | null;
+  exposedSides: ExposedSides;
+  /** Laminate is cut this much larger on each edge, trimmed flush after pressing. */
+  overhangMm: number;
+}
+
+/** Thicker than this is a board, not a laminate (engine MAX_LAMINATE_THICKNESS_MM). */
+export const MAX_LAMINATE_THICKNESS_MM = 3;
+export const isLaminate = (m: { thicknessMm: number }) => m.thicknessMm <= MAX_LAMINATE_THICKNESS_MM;
 
 /** Rupees per unit. */
 export interface HardwarePrices {
@@ -78,7 +103,19 @@ export interface NestConfig {
   minOffcutWidthMm: number;
   /** Nesting search depth; omitted = advanced. The server caps it to the plan. */
   level?: NestLevel;
+  /** Offcuts in stock to cut from before new sheets; length runs along the grain. */
+  stockOffcuts?: StockOffcut[];
 }
+
+export interface StockOffcut {
+  id: string;
+  materialId: string;
+  lengthMm: number;
+  widthMm: number;
+}
+
+/** Most stock offcuts one plan may draw from (engine MAX_STOCK_OFFCUTS). */
+export const MAX_STOCK_OFFCUTS = 200;
 
 export const NEST_LEVELS = ['basic', 'standard', 'advanced'] as const;
 export type NestLevel = (typeof NEST_LEVELS)[number];
@@ -89,6 +126,60 @@ export interface PlanInput {
   nest: NestConfig;
   /** More cabinets in the same project, nested together with `cabinet`. */
   extraCabinets?: CabinetConfig[];
+  /** Cabinets along the walls of a room; absent or null = side by side. */
+  layout?: RoomLayout | null;
+}
+
+export type WallSide = 'back' | 'left' | 'right';
+
+/** Measured on site; recorded for the designer, not used to move cabinets. */
+export interface Opening {
+  kind: string;
+  fromLeftMm: number;
+  widthMm: number;
+  fromFloorMm: number;
+  heightMm: number;
+}
+
+export interface Wall {
+  name: string;
+  side: WallSide;
+  lengthMm: number;
+  heightMm: number;
+  openings: Opening[];
+}
+
+/** Which wall a cabinet goes on, and how high its bottom sits (0 = floor). */
+export interface CabinetPlacement {
+  wall: number;
+  elevationMm: number;
+}
+
+/** Straight (back), L (back + one side) or U (left, back, right). Runs start at the back corners. */
+export interface RoomLayout {
+  walls: Wall[];
+  /** One per cabinet, in project order. */
+  placements: CabinetPlacement[];
+  maxFillerMm: number;
+  /** Rupees per running metre of countertop on base runs. */
+  countertopPricePerMeter: number;
+}
+
+export interface RunResult {
+  wall: number;
+  wallName: string;
+  upper: boolean;
+  cabinets: number[];
+  start: Len;
+  available: Len;
+  used: Len;
+  filler: Len;
+  open: Len;
+}
+
+export interface LayoutResult {
+  runs: RunResult[];
+  countertopLength: Len;
 }
 
 /** A project holds at most this many cabinets (engine MAX_CABINETS). */
@@ -97,7 +188,8 @@ export const MAX_CABINETS = 50;
 export type Edge = 'L1' | 'L2' | 'W1' | 'W2';
 export type PanelRole =
   | 'side' | 'top' | 'bottom' | 'back' | 'shelf' | 'door' | 'plinth'
-  | 'partition' | 'drawerFront' | 'drawerSide' | 'drawerEnd' | 'drawerBottom';
+  | 'partition' | 'drawerFront' | 'drawerSide' | 'drawerEnd' | 'drawerBottom'
+  | 'laminate' | 'blindPanel' | 'filler';
 
 export interface Panel {
   id: string;
@@ -169,11 +261,15 @@ export interface SheetLayout {
   offcuts: Rect[];
   cuts: Cut[];
   utilization: number;
+  /** Set when the layout is cut from a stock offcut, not a new sheet. */
+  offcutId?: string;
 }
 
 export interface NestResult {
   version: string;
   sheets: SheetLayout[];
+  /** New sheets avoided per material by cutting from stock offcuts (absent when none). */
+  sheetsSaved?: { materialId: string; sheets: number }[];
 }
 
 export interface BomMaterialLine {
@@ -186,7 +282,13 @@ export interface BomMaterialLine {
   partArea: number;
   /** Basis points (1/100 %). */
   wasteBp: number;
+  /** New sheets only. */
   cost: Paise;
+  offcutsUsed: number;
+  /** New sheets avoided by cutting from stock offcuts. */
+  sheetsSaved: number;
+  /** Share of the sheet price the used offcuts represent (money saved). */
+  offcutValue: Paise;
 }
 
 export interface Bom {
@@ -197,7 +299,11 @@ export interface Bom {
   totalCost: Paise;
   hardware: HardwareLine[];
   hardwareCost: Paise;
-  /** totalCost + hardwareCost. */
+  countertopLength: Len;
+  countertopCost: Paise;
+  /** Value of stock offcuts used instead of new sheets; not part of the totals. */
+  offcutValue: Paise;
+  /** totalCost + hardwareCost + countertopCost. */
   grandTotal: Paise;
 }
 
@@ -207,6 +313,7 @@ export interface PlanOutput {
   cabinet: CabinetResult;
   nest: NestResult;
   bom: Bom;
+  layout?: LayoutResult;
 }
 
 export interface ValidationError {
@@ -225,7 +332,8 @@ export const cabinetsOf = (input: PlanInput): CabinetConfig[] => [input.cabinet,
 export function projectMaterials(input: PlanInput): SheetMaterial[] {
   const out: SheetMaterial[] = [];
   for (const c of cabinetsOf(input)) {
-    for (const m of [c.carcassMaterial, c.backMaterial]) if (!out.some((x) => x.id === m.id)) out.push(m);
+    const used = [c.carcassMaterial, c.backMaterial, c.finish?.exterior, c.finish?.interior];
+    for (const m of used) if (m && !out.some((x) => x.id === m.id)) out.push(m);
   }
   return out;
 }

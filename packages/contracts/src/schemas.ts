@@ -50,6 +50,16 @@ export const cabinetConfigSchema = z.object({
       hangingRailPerMeter: finite.default(150),
     })
     .default({ hinge: 80, drawerRunnerPair: 350, handle: 60, shelfSupport: 2, hangingRailPerMeter: 150 }),
+  finish: z
+    .object({
+      exterior: sheetMaterialSchema.nullable().default(null),
+      interior: sheetMaterialSchema.nullable().default(null),
+      exposedSides: z.enum(['both', 'left', 'right', 'none']).default('both'),
+      overhangMm: finite.default(5),
+    })
+    .default({ exterior: null, interior: null, exposedSides: 'both', overhangMm: 5 }),
+  blindWidthMm: finite.default(0),
+  blindSide: z.enum(['left', 'right']).default('left'),
 });
 
 export const nestConfigSchema = z.object({
@@ -58,6 +68,36 @@ export const nestConfigSchema = z.object({
   minOffcutLengthMm: finite,
   minOffcutWidthMm: finite,
   level: z.enum(['basic', 'standard', 'advanced']).optional(),
+  stockOffcuts: z
+    .array(z.object({ id: z.string().min(1).max(64), materialId: z.string().min(1).max(64), lengthMm: finite, widthMm: finite }))
+    .max(200)
+    .optional(),
+});
+
+const openingSchema = z.object({
+  kind: z.string().trim().min(1).max(40),
+  fromLeftMm: finite,
+  widthMm: finite,
+  fromFloorMm: finite,
+  heightMm: finite,
+});
+
+export const roomLayoutSchema = z.object({
+  walls: z
+    .array(
+      z.object({
+        name: z.string().trim().min(1).max(60),
+        side: z.enum(['back', 'left', 'right']),
+        lengthMm: finite,
+        heightMm: finite.default(0),
+        openings: z.array(openingSchema).max(20).default([]),
+      }),
+    )
+    .min(1)
+    .max(3),
+  placements: z.array(z.object({ wall: z.number().int().min(0).max(2), elevationMm: finite.default(0) })).max(50),
+  maxFillerMm: finite.default(150),
+  countertopPricePerMeter: finite.default(0),
 });
 
 export const planInputSchema = z.object({
@@ -66,4 +106,5 @@ export const planInputSchema = z.object({
   nest: nestConfigSchema,
   // MAX_CABINETS - 1; the engine enforces the same cap.
   extraCabinets: z.array(cabinetConfigSchema).max(49).optional(),
+  layout: roomLayoutSchema.nullable().optional(),
 });

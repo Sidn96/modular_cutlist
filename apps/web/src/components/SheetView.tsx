@@ -20,7 +20,7 @@ function Sheet({ sheet: s, showCuts }: { sheet: SheetLayout; showCuts: boolean }
   return (
     <figure className="sheet">
       <figcaption>
-        <strong>Sheet {s.index}</strong> · {s.materialName} · {fmtMm(s.sheetLength)} × {fmtMm(s.sheetWidth)} mm ·{' '}
+        <strong>{s.offcutId ? `Offcut ${s.index}` : `Sheet ${s.index}`}</strong>{s.offcutId && <span className="ok"> (from stock)</span>} · {s.materialName} · {fmtMm(s.sheetLength)} × {fmtMm(s.sheetWidth)} mm ·{' '}
         {s.placements.length} parts · {(s.utilization * 100).toFixed(1)}% used · {s.offcuts.length} reusable offcut{s.offcuts.length === 1 ? '' : 's'} ·{' '}
         <span className="ok">guillotine-checked, {s.cuts.length} cuts</span>
       </figcaption>

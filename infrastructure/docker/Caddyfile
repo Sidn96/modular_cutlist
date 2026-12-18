@@ -14,6 +14,8 @@
 	handle {
 		root * /srv
 		header /assets/* Cache-Control "public, max-age=31536000, immutable"
+		# The service worker is re-checked on every load so app updates reach phones.
+		header /sw.js Cache-Control "no-cache"
 		# Razorpay Checkout loads its script from checkout.razorpay.com and opens frames on api.razorpay.com.
 		header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://checkout.razorpay.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.razorpay.com; connect-src 'self' https://api.razorpay.com https://lumberjack.razorpay.com; frame-src https://api.razorpay.com https://checkout.razorpay.com; font-src 'self'; worker-src 'self' blob:; frame-ancestors 'none'"
 		header Strict-Transport-Security "max-age=31536000; includeSubDomains"

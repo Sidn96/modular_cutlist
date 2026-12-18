@@ -51,3 +51,27 @@ describe('plans', () => {
     expect(PLANS.free.pricePaise).toBe(0);
   });
 });
+
+describe('finish, blind corner and room layout fields', () => {
+  it('fills the new fields for designs saved before them', async () => {
+    const { normalizePlanInput, defaultPlanInput, planInputSchema, projectMaterials, STARTER_MATERIALS, cabinetFromPreset, defaultLayout } = await import('../src/index.js');
+    const old = defaultPlanInput() as unknown as Record<string, Record<string, unknown>>;
+    delete old.cabinet!.finish;
+    delete old.cabinet!.blindWidthMm;
+    const n = normalizePlanInput(old as never);
+    expect(n.cabinet.finish).toEqual({ exterior: null, interior: null, exposedSides: 'both', overhangMm: 5 });
+    expect(n.cabinet.blindWidthMm).toBe(0);
+    const parsed = planInputSchema.parse(old);
+    expect(parsed.cabinet.blindSide).toBe('left');
+
+    const lam = STARTER_MATERIALS.find((m) => m.id === 'lam-1')!;
+    const withLam = { ...defaultPlanInput(), cabinet: { ...defaultPlanInput().cabinet, finish: { exterior: lam, interior: null, exposedSides: 'both' as const, overhangMm: 5 } } };
+    expect(projectMaterials(withLam).map((m) => m.id)).toContain('lam-1');
+    expect(cabinetFromPreset('blindCorner').blindWidthMm).toBe(600);
+
+    const layout = defaultLayout([cabinetFromPreset('base'), cabinetFromPreset('wall')], 'u');
+    expect(layout.walls.map((w) => w.side)).toEqual(['left', 'back', 'right']);
+    expect(layout.placements).toEqual([{ wall: 1, elevationMm: 0 }, { wall: 1, elevationMm: 1450 }]);
+    expect(planInputSchema.safeParse({ ...defaultPlanInput(), layout }).success).toBe(true);
+  });
+});

@@ -38,7 +38,7 @@ test('Free: design, save, reopen, see cut list and sheets; exports and 3D are re
   await createProject(page, 'E2E base unit');
   await expect(page.getByRole('cell', { name: 'Side' })).toBeVisible();
 
-  await page.getByLabel('Width').fill('800');
+  await page.getByLabel('Width', { exact: true }).fill('800');
   await page.getByLabel('Shelves').fill('20');
   await expect(page.getByRole('alert')).toContainText('Must be between 0 and 10');
   await page.getByLabel('Shelves').fill('1');
@@ -46,7 +46,7 @@ test('Free: design, save, reopen, see cut list and sheets; exports and 3D are re
 
   // Reopen: the saved design comes back.
   await page.reload();
-  await expect(page.getByLabel('Width')).toHaveValue('800');
+  await expect(page.getByLabel('Width', { exact: true })).toHaveValue('800');
 
   await page.getByRole('tab', { name: 'Sheets' }).click();
   await expect(page.locator('figure.sheet').first()).toBeVisible();

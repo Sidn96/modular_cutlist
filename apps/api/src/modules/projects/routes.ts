@@ -23,8 +23,8 @@ import { FAIR_USE, projectCeiling } from '@panelura/contracts';
 const idParams = z.object({ id: z.uuid() });
 const EDITORS = ['owner', 'admin', 'designer'] as const;
 
-function summary(p: { id: string; name: string; currentRevision: number; archivedAt: Date | null; updatedAt: Date }): ProjectSummary {
-  return { id: p.id, name: p.name, currentRevision: p.currentRevision, archived: Boolean(p.archivedAt), updatedAt: p.updatedAt.toISOString() };
+function summary(p: { id: string; name: string; currentRevision: number; archivedAt: Date | null; updatedAt: Date; cutRevision?: number | null }): ProjectSummary {
+  return { id: p.id, name: p.name, currentRevision: p.currentRevision, archived: Boolean(p.archivedAt), updatedAt: p.updatedAt.toISOString(), cutRevision: p.cutRevision ?? null };
 }
 
 /** If-Match: "<revision>" — required for every write that changes project contents. */

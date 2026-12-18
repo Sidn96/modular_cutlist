@@ -1,0 +1,17 @@
+# Keep the build context small and host-independent: images build their own deps and WASM.
+**/node_modules
+target
+**/dist
+packages/engine-wasm/web
+packages/engine-wasm/node
+.git
+.env
+.env.*
+**/coverage
+**/playwright-report
+**/test-results
+apps/api/storage
+backups
+.pgdata
+*.tsbuildinfo
+.DS_Store

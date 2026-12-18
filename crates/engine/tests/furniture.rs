@@ -84,6 +84,7 @@ fn old_saved_designs_without_new_fields_still_plan() {
         cabinet: cabinet(),
         nest: nest_cfg(),
         extra_cabinets: vec![],
+        layout: None,
     })
     .unwrap();
     let cab = json["cabinet"].as_object_mut().unwrap();
@@ -353,6 +354,7 @@ fn project(extra: Vec<CabinetConfig>) -> PlanInput {
         cabinet: cabinet(),
         nest: nest_cfg(),
         extra_cabinets: extra,
+        layout: None,
     }
 }
 

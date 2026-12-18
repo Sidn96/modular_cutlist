@@ -83,6 +83,9 @@ pub fn cabinet() -> CabinetConfig {
         drawer_front_height_mm: 150.0,
         drawer_side_clearance_mm: 12.5,
         hardware: HardwarePrices::default(),
+        finish: Finish::default(),
+        blind_width_mm: 0.0,
+        blind_side: BlindSide::Left,
     }
 }
 
@@ -93,6 +96,7 @@ pub fn nest_cfg() -> NestConfig {
         min_offcut_length_mm: 300.0,
         min_offcut_width_mm: 100.0,
         level: NestLevel::Advanced,
+        stock_offcuts: vec![],
     }
 }
 

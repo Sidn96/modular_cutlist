@@ -56,6 +56,8 @@ export interface ProjectSummary {
   currentRevision: number;
   archived: boolean;
   updatedAt: string;
+  /** Revision recorded as cut (inventory updated), if any. */
+  cutRevision: number | null;
 }
 
 export interface ProjectDetail extends ProjectSummary {

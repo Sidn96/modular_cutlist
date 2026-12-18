@@ -33,6 +33,10 @@ pub const SHELF_SUPPORTS_PER_SHELF: i64 = 4;
 /// Sheet margin kept free when deciding whether a back fits in one piece
 /// (covers sheet edge trim up to 25 mm a side).
 pub const BACK_SPLIT_MARGIN_MM: f64 = 50.0;
+/// Thicker than this is a board, not a laminate.
+pub const MAX_LAMINATE_THICKNESS_MM: f64 = 3.0;
+/// Narrowest useful blind panel on a blind corner unit.
+pub const MIN_BLIND_WIDTH_MM: f64 = 100.0;
 
 /// How many equal vertical strips a back of `w` x `h` needs to fit on `m`.
 fn back_pieces(w: Len, h: Len, m: &SheetMaterial) -> i64 {
@@ -76,6 +80,8 @@ fn limits(c: &CabinetConfig) -> Vec<(&'static str, f64, f64, f64)> {
             0.0,
             30.0,
         ),
+        ("blindWidthMm", c.blind_width_mm, 0.0, 1200.0),
+        ("finish.overhangMm", c.finish.overhang_mm, 0.0, 20.0),
         ("hardware.hinge", hw.hinge, 0.0, 100_000.0),
         (
             "hardware.drawerRunnerPair",
@@ -180,6 +186,20 @@ pub fn validate_cabinet(c: &CabinetConfig) -> Vec<ValidationError> {
     }
     errors.extend(validate_material("carcassMaterial", &c.carcass_material));
     errors.extend(validate_material("backMaterial", &c.back_material));
+    for (field, m) in [
+        ("finish.exterior", &c.finish.exterior),
+        ("finish.interior", &c.finish.interior),
+    ] {
+        if let Some(m) = m {
+            errors.extend(validate_material(field, m));
+            if m.thickness_mm.is_finite() && m.thickness_mm > MAX_LAMINATE_THICKNESS_MM {
+                errors.push(ValidationError::new(
+                    field,
+                    format!("Laminate must be at most {MAX_LAMINATE_THICKNESS_MM} mm thick: pick a laminate, not a board."),
+                ));
+            }
+        }
+    }
     if !errors.is_empty() {
         return errors;
     }
@@ -355,8 +375,39 @@ pub fn validate_cabinet(c: &CabinetConfig) -> Vec<ValidationError> {
     }
 
     // ---- Doors
+    if c.blind_width_mm > 0.0 {
+        if c.blind_width_mm < MIN_BLIND_WIDTH_MM {
+            add(
+                "blindWidthMm",
+                format!("A blind panel must be at least {MIN_BLIND_WIDTH_MM} mm wide (or 0 for no blind panel)."),
+            );
+        }
+        if c.drawer_count > 0.0 {
+            add(
+                "blindWidthMm",
+                "Blind corner units take doors, not drawers.".into(),
+            );
+        }
+        if c.door_count == 0.0 {
+            add(
+                "doorCount",
+                "A blind corner unit needs at least one door next to the blind panel.".into(),
+            );
+        }
+        if c.blind_width_mm > c.width_mm - MIN_DOOR_WIDTH_MM - c.door_gap_mm {
+            add(
+                "blindWidthMm",
+                format!(
+                    "Leaves no room for a door: at most {} mm on a {} mm wide unit.",
+                    c.width_mm - MIN_DOOR_WIDTH_MM - c.door_gap_mm,
+                    c.width_mm
+                ),
+            );
+        }
+    }
     if c.door_count > 0.0 {
-        let door_width = (c.width_mm - c.door_gap_mm * c.door_count) / c.door_count;
+        let door_width =
+            (c.width_mm - c.blind_width_mm - c.door_gap_mm * c.door_count) / c.door_count;
         if door_width < MIN_DOOR_WIDTH_MM {
             add(
                 "doorCount",
@@ -692,8 +743,44 @@ pub fn build_cabinet(c: &CabinetConfig) -> EngineResult<CabinetResult> {
         }
     }
 
+    let blind = mm(c.blind_width_mm);
+    // Doors cover the front beside the blind panel.
+    let doors_x0 = if blind > 0 && c.blind_side == BlindSide::Left {
+        blind
+    } else {
+        0
+    };
+    if blind > 0 {
+        specs.push(PanelSpec {
+            id: "P13",
+            name: "Blind panel",
+            role: PanelRole::BlindPanel,
+            qty: 1,
+            material_id: carcass_id.clone(),
+            thickness: t,
+            length: door_h,
+            width: blind - gap,
+            grain: Grain::Length,
+            edges: vec![Edge::L1, Edge::L2, Edge::W1, Edge::W2],
+            machining: vec![
+                "Fixed panel: screw on from inside the carcass. It sits behind the next run in the corner.".into(),
+            ],
+        });
+        let x = if c.blind_side == BlindSide::Left {
+            div_round(gap, 2)
+        } else {
+            w - blind + div_round(gap, 2)
+        };
+        place(
+            "P13",
+            PanelRole::BlindPanel,
+            [x, toe + div_round(gap, 2), d],
+            [blind - gap, door_h, t],
+        );
+    }
+
     if doors > 0 {
-        let door_w = div_round(w - gap * doors, doors);
+        let door_w = div_round(w - blind - gap * doors, doors);
         let hinges = hinges_per_door(door_h_mm);
         specs.push(PanelSpec {
             id: "P06",
@@ -716,7 +803,7 @@ pub fn build_cabinet(c: &CabinetConfig) -> EngineResult<CabinetResult> {
                 "P06",
                 PanelRole::Door,
                 [
-                    div_round(gap, 2) + i * (door_w + gap),
+                    doors_x0 + div_round(gap, 2) + i * (door_w + gap),
                     toe + div_round(gap, 2),
                     d,
                 ],
@@ -894,6 +981,9 @@ pub fn build_cabinet(c: &CabinetConfig) -> EngineResult<CabinetResult> {
         0
     };
 
+    let mut panels = panels;
+    panels.extend(laminate_panels(c, &panels));
+
     // ---- Hardware
     let hw = &c.hardware;
     let mut hardware = Vec::new();
@@ -960,33 +1050,121 @@ pub fn build_cabinet(c: &CabinetConfig) -> EngineResult<CabinetResult> {
     })
 }
 
+/// Laminate faces per board piece: (exterior, interior). Sides are handled
+/// separately because only exposed sides get the exterior laminate.
+fn faces(role: PanelRole) -> (i64, i64) {
+    match role {
+        PanelRole::Top | PanelRole::Bottom | PanelRole::Shelf | PanelRole::Partition => (0, 2),
+        PanelRole::Door | PanelRole::DrawerFront | PanelRole::BlindPanel => (1, 1),
+        PanelRole::Plinth | PanelRole::Filler => (1, 0),
+        _ => (0, 0),
+    }
+}
+
+/// Laminate pieces for every finished face: cut `overhang` larger on each edge
+/// than the finished board, pressed on, then trimmed flush.
+pub(crate) fn laminate_panels(c: &CabinetConfig, boards: &[Panel]) -> Vec<Panel> {
+    let f = &c.finish;
+    if f.exterior.is_none() && f.interior.is_none() {
+        return vec![];
+    }
+    let over = mm(f.overhang_mm);
+    let mut out = Vec::new();
+    for p in boards {
+        let (ext, int) = if p.role == PanelRole::Side {
+            let exposed = match f.exposed_sides {
+                ExposedSides::Both => 2,
+                ExposedSides::Left | ExposedSides::Right => 1,
+                ExposedSides::None => 0,
+            };
+            (exposed, 2 * p.qty - exposed)
+        } else {
+            let (e, i) = faces(p.role);
+            (e * p.qty, i * p.qty)
+        };
+        for (lam, count, tag, label, face) in [
+            (&f.exterior, ext, "E", "outer", "outer face"),
+            (&f.interior, int, "I", "inner", "inner face"),
+        ] {
+            let Some(m) = lam else { continue };
+            if count == 0 {
+                continue;
+            }
+            let side_note = if p.role == PanelRole::Side && tag == "E" {
+                match f.exposed_sides {
+                    ExposedSides::Left => " (left side only)",
+                    ExposedSides::Right => " (right side only)",
+                    _ => "",
+                }
+            } else {
+                ""
+            };
+            let length = p.finished_length + 2 * over;
+            let width = p.finished_width + 2 * over;
+            out.push(Panel {
+                id: format!("L-{}-{tag}", p.id),
+                name: format!("{} laminate ({label})", p.name),
+                role: PanelRole::Laminate,
+                qty: count,
+                material_id: m.id.clone(),
+                thickness: mm(m.thickness_mm),
+                finished_length: length,
+                finished_width: width,
+                cut_length: length,
+                cut_width: width,
+                grain: if m.has_grain { p.grain } else { Grain::None },
+                edges: vec![],
+                machining: vec![format!(
+                    "Press on the {face} of {} {}{side_note}; trim flush after pressing",
+                    p.id, p.name
+                )],
+            });
+        }
+    }
+    out
+}
+
 /// Gap left between neighbouring cabinets in the combined 3D view.
 pub const COMBINED_VIEW_GAP_MM: f64 = 100.0;
 
-/// Merge per-cabinet results into one project result. Panel ids get a
-/// `C<n>-` prefix so parts from different cabinets never share an id, boxes
-/// are laid out left to right, and identical hardware lines are summed.
-pub fn combine(results: Vec<CabinetResult>, configs: &[&CabinetConfig]) -> CabinetResult {
-    if results.len() == 1 {
+/// Merge per-cabinet results into one project result. With several cabinets,
+/// panel ids get a `C<n>-` prefix so parts from different cabinets never share
+/// an id. Boxes are laid out left to right, or placed on their walls when the
+/// project has a room layout. Identical hardware lines are summed.
+pub fn combine(
+    results: Vec<CabinetResult>,
+    configs: &[&CabinetConfig],
+    poses: Option<&[crate::layout::Pose]>,
+) -> CabinetResult {
+    if results.len() == 1 && poses.is_none() {
         return results.into_iter().next().expect("one result");
     }
+    let multi = results.len() > 1;
     let mut panels = Vec::new();
     let mut boxes = Vec::new();
     let mut edge_band_length = 0;
     let mut hardware: Vec<HardwareLine> = Vec::new();
     let mut x_offset: Len = 0;
     for (i, (r, c)) in results.into_iter().zip(configs).enumerate() {
-        let prefix = format!("C{}-", i + 1);
+        let prefix = if multi {
+            format!("C{}-", i + 1)
+        } else {
+            String::new()
+        };
         panels.extend(r.panels.into_iter().map(|mut p| {
             p.id = format!("{prefix}{}", p.id);
             p
         }));
+        let width = mm(c.width_mm);
         boxes.extend(r.boxes.into_iter().map(|mut b| {
             b.panel_id = format!("{prefix}{}", b.panel_id);
-            b.x += x_offset;
+            match poses {
+                Some(p) => crate::layout::pose_box(&mut b, &p[i], width),
+                None => b.x += x_offset,
+            }
             b
         }));
-        x_offset += mm(c.width_mm) + mm(COMBINED_VIEW_GAP_MM);
+        x_offset += width + mm(COMBINED_VIEW_GAP_MM);
         edge_band_length += r.edge_band_length;
         for line in r.hardware {
             match hardware.iter_mut().find(|h| {
