@@ -184,13 +184,13 @@ export function BillingPage() {
           <dl className="tnum grid grid-cols-2 gap-y-2 text-sm">
             <dt className="text-muted">Projects</dt><dd className="text-right">{b.usage.projects} / {eff.entitlements.maxProjects ?? 'unlimited'}</dd>
             <dt className="text-muted">Members</dt><dd className="text-right">{b.usage.members} / {eff.entitlements.maxMembers}</dd>
-            <dt className="text-muted">Exports</dt><dd className="text-right">{eff.entitlements.csvExport || eff.entitlements.pdfExport ? b.usage.exportsThisMonth : <span className="text-muted">Not on {eff.name}</span>}</dd>
-            <dt className="text-muted">DXF exports</dt><dd className="text-right">{eff.entitlements.dxfExport === 'none' ? <span className="text-muted">Not on {eff.name}</span> : `${b.usage.dxfThisMonth}${eff.entitlements.dxfMonthlyLimit ? ` / ${eff.entitlements.dxfMonthlyLimit}` : ''}`}</dd>
+            <dt className="text-muted">Exports</dt><dd className="text-right">{eff.entitlements.csvExport || eff.entitlements.pdfExport ? b.usage.exportsThisMonth : <a href="#plans" className="text-accent hover:underline">Upgrade plan</a>}</dd>
+            <dt className="text-muted">DXF exports</dt><dd className="text-right">{eff.entitlements.dxfExport === 'none' ? <a href="#plans" className="text-accent hover:underline">Upgrade plan</a> : `${b.usage.dxfThisMonth}${eff.entitlements.dxfMonthlyLimit ? ` / ${eff.entitlements.dxfMonthlyLimit}` : ''}`}</dd>
           </dl>
         </Card>
       </div>
 
-      <PlanCards current={b.effectivePlan} action={action} />
+      <div id="plans" className="scroll-mt-20"><PlanCards current={b.effectivePlan} action={action} /></div>
       <details className="rounded-[14px] border border-line bg-surface p-4">
         <summary className="cursor-pointer text-sm font-medium">Compare all features</summary>
         <div className="mt-4"><ComparisonTable current={b.effectivePlan} /></div>

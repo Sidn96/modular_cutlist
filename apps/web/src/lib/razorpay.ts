@@ -26,10 +26,15 @@ export interface CheckoutStart {
   keyId: string; subscriptionId: string; planName: string; amountPaise: number; prefill: { name: string; email: string };
 }
 
-/** Opens Checkout; resolves with the handler payload, or null if the customer closed it. */
+/**
+ * Opens Checkout; resolves with the handler payload, or null if the customer closed it without trying to pay.
+ * A failed attempt does not settle the promise: Checkout stays open so the customer can retry, and a later
+ * success must still reach the handler. The last failure is reported only if they then close Checkout.
+ */
 export async function openCheckout(start: CheckoutStart): Promise<CheckoutSuccess | null> {
   const Razorpay = await loadRazorpay();
   return new Promise((resolve, reject) => {
+    let lastFailure: string | null = null;
     const rzp = new Razorpay({
       key: start.keyId,
       subscription_id: start.subscriptionId,
@@ -38,9 +43,9 @@ export async function openCheckout(start: CheckoutStart): Promise<CheckoutSucces
       prefill: start.prefill,
       theme: { color: '#7865FF' },
       handler: (r: CheckoutSuccess) => resolve(r),
-      modal: { ondismiss: () => resolve(null), confirm_close: true },
+      modal: { ondismiss: () => (lastFailure ? reject(new Error(lastFailure)) : resolve(null)), confirm_close: true },
     });
-    rzp.on('payment.failed', (r) => reject(new Error(r.error?.description ?? 'The payment failed. You have not been charged.')));
+    rzp.on('payment.failed', (r) => { lastFailure = r.error?.description ?? 'The payment failed. You have not been charged.'; });
     rzp.open();
   });
 }

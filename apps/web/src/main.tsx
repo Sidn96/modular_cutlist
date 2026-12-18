@@ -14,7 +14,7 @@ import { BillingPage } from './features/billing/BillingPage';
 import { ProfilePage } from './features/profile/ProfilePage';
 import { SharedProjectPage } from './features/shared/SharedProjectPage';
 import { PricingPage } from './features/pricing/PricingPage';
-import { AdminPage } from './features/admin/AdminPage';
+import { AdminRoute } from './features/admin/AdminRoute';
 import { MeasurePage } from './features/measure/MeasurePage';
 import { ContactPage, PrivacyPage, RefundsPage, ShippingPage, TermsPage } from './features/legal/LegalPages';
 import './styles.css';
@@ -47,7 +47,7 @@ const router = createBrowserRouter([
       { path: 'team', element: <TeamPage /> },
       { path: 'billing', element: <BillingPage /> },
       { path: 'profile', element: <ProfilePage /> },
-      { path: 'admin', element: <AdminPage /> },
+      { path: 'admin', element: <AdminRoute /> },
     ],
   },
   { path: '*', element: <Navigate to="/" replace /> },
