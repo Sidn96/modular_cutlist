@@ -42,7 +42,7 @@ export interface PlanDefinition {
   code: PlanCode;
   name: string;
   tagline: string;
-  /** Monthly price in paise, inclusive of 18% GST. 0 for Free. */
+  /** Monthly price in paise (the full amount charged; includes 18% GST only when GST_REGISTERED). 0 for Free. */
   pricePaise: number;
   currency: 'INR';
   interval: 'month';
@@ -88,5 +88,16 @@ export function capNestLevel(requested: NestLevel | undefined, allowed: NestLeve
 export const projectCeiling = (e: Entitlements) => e.maxProjects ?? FAIR_USE.maxProjects;
 export const exportCeiling = (e: Entitlements) => e.monthlyExports ?? FAIR_USE.monthlyExports;
 
+/**
+ * Whether the business is GST-registered. An unregistered supplier must not
+ * collect or show GST, so while this is false prices, invoices and emails carry
+ * no GST and invoices record taxPaise = 0. Flip to true only after registration
+ * (and add the GSTIN to invoices).
+ */
+export const GST_REGISTERED = false;
+
 /** GST share of a GST-inclusive amount at 18%, in paise. */
 export const gstOfInclusive = (amountPaise: number) => Math.round((amountPaise * 18) / 118);
+
+/** Tax to record on an invoice for a charged amount: the GST share when registered, else 0. */
+export const invoiceTaxPaise = (amountPaise: number) => (GST_REGISTERED ? gstOfInclusive(amountPaise) : 0);

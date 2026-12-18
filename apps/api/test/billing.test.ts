@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { PAID_PLAN_CODES, PLANS } from '@panelura/contracts';
+import { invoiceTaxPaise } from '@panelura/contracts';
 import { financialYear, gstOfInclusive } from '../src/modules/billing/routes.js';
 import { canTransition, effectivePlan, TRANSITIONS } from '../src/modules/billing/state.js';
 import { FakeRazorpay, PLAN_IDS } from './fake-razorpay.js';
@@ -151,7 +152,7 @@ describe('webhooks', () => {
     expect((await c.get('/v1/me')).json().plan).toBe('free');
   });
 
-  it('records renewals once (duplicate delivery) with GST-inclusive invoices', async () => {
+  it('records renewals once (duplicate delivery) with invoices (GST only when registered)', async () => {
     const { c, orgId } = await newOwner();
     const sub = await subscribe(c, 'professional');
     const charge = rzp.webhook('subscription.charged', sub, { payment: { id: 'pay_RENEW1', amount: 249_900 }, eventId: 'evt_dup_1' });
@@ -161,7 +162,7 @@ describe('webhooks', () => {
     expect((await hook(rzp.webhook('subscription.charged', sub, { payment: { id: 'pay_RENEW1', amount: 249_900 } }))).statusCode).toBe(200);
     const invoices = await t.admin.invoice.findMany({ where: { orgId } });
     expect(invoices).toHaveLength(1);
-    expect(invoices[0]).toMatchObject({ amountPaise: 249_900, taxPaise: gstOfInclusive(249_900), plan: 'professional' });
+    expect(invoices[0]).toMatchObject({ amountPaise: 249_900, taxPaise: invoiceTaxPaise(249_900), plan: 'professional' });
     const b = (await c.get('/v1/billing')).json();
     expect(b.invoices[0].number).toMatch(/^PL\/\d{4}-\d{2}\/\d{5}$/);
     expect(t.ctx.mailer.sent!.some((m) => m.subject.includes('renewed'))).toBe(true);

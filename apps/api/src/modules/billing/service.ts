@@ -1,4 +1,4 @@
-import { PLANS, gstOfInclusive, type PaidPlanCode } from '@panelura/contracts';
+import { PLANS, gstOfInclusive, invoiceTaxPaise, type PaidPlanCode } from '@panelura/contracts';
 import type { Prisma } from '@prisma/client';
 import type { AppContext } from '../../context.js';
 import { withSystem, type Tx } from '../../db.js';
@@ -70,7 +70,7 @@ export async function applyProviderSubscription(
       const fy = financialYear(now);
       const seq = await nextInvoiceSequence(tx, fy);
       await tx.invoice.create({
-        data: { orgId, financialYear: fy, sequence: seq, providerRef: meta.payment.id, plan: paidPlan, amountPaise: meta.payment.amountPaise, taxPaise: gstOfInclusive(meta.payment.amountPaise), issuedAt: now },
+        data: { orgId, financialYear: fy, sequence: seq, providerRef: meta.payment.id, plan: paidPlan, amountPaise: meta.payment.amountPaise, taxPaise: invoiceTaxPaise(meta.payment.amountPaise), issuedAt: now },
       });
       invoice = { number: invoiceNumber(fy, seq), amountPaise: meta.payment.amountPaise };
     }

@@ -29,7 +29,7 @@ export function MarketingLayout({ children }: { children: ReactNode }) {
             <Link to="/pricing" className="hover:text-fg">Pricing</Link>
             {LEGAL_LINKS.map((l) => <Link key={l.to} to={l.to} className="hover:text-fg">{l.label}</Link>)}
           </nav>
-          <span className="md:col-span-2">Prices in INR, GST included. Made for Indian furniture workshops.</span>
+          <span className="md:col-span-2">Prices in INR. Made for Indian furniture workshops.</span>
         </div>
       </footer>
     </div>

@@ -21,8 +21,8 @@ describe('plan display', () => {
     expect(planHighlights(PLANS.starter, PLANS.basic).lines).toEqual(['10 projects', 'Optimized nesting (6 strategies)', 'DXF exports (20 / month)', 'Sheet stock inventory']);
     expect(planHighlights(PLANS.workshop, PLANS.professional).lines).toEqual(['10 team members']);
   });
-  it('shows the GST included in each paid price', () => {
-    expect(gstNote(PLANS.basic)).toBe('incl. ₹60.86 GST (18%)');
+  it('does not claim GST while the business is not GST-registered', () => {
+    expect(gstNote(PLANS.basic)).toBe('Billed monthly, cancel any time');
     expect(gstNote(PLANS.free)).toBe('No card needed');
   });
 });

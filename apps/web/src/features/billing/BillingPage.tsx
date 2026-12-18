@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { fmtRupees, PLANS, planRank, type PaidPlanCode, type PlanCode, type PlanDefinition } from '@panelura/contracts';
+import { fmtRupees, GST_REGISTERED, PLANS, planRank, type PaidPlanCode, type PlanCode, type PlanDefinition } from '@panelura/contracts';
 import { api, errorMessage } from '../../lib/api';
 import { openCheckout } from '../../lib/razorpay';
 import { useSession } from '../../stores/session';
@@ -163,7 +163,7 @@ export function BillingPage() {
           <div className="flex flex-wrap items-baseline gap-3">
             <span className="text-2xl font-semibold">{eff.name}</span>
             {b.plan !== 'free' && <Badge tone={statusTone}>{statusLabel}</Badge>}
-            {b.effectivePlan !== 'free' && <span className="tnum text-sm text-muted">{fmtRupees(eff.pricePaise)} / month incl. GST</span>}
+            {b.effectivePlan !== 'free' && <span className="tnum text-sm text-muted">{fmtRupees(eff.pricePaise)} / month{GST_REGISTERED && ' incl. GST'}</span>}
           </div>
           <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm empty:hidden">
             {b.plan !== 'free' && b.currentPeriodEnd && <><dt className="text-muted">{b.cancelAtPeriodEnd ? 'Ends on' : 'Renews on'}</dt><dd className="tnum">{date(b.currentPeriodEnd)}</dd></>}
@@ -201,9 +201,9 @@ export function BillingPage() {
           {b.invoices.length === 0 ? <p className="text-sm text-muted">No payments yet.</p> : (
             <div className="overflow-x-auto">
               <table>
-                <thead><tr><th>Invoice</th><th>Plan</th><th className="text-right">Amount</th><th className="text-right">GST incl.</th><th>Date</th><th>Payment</th></tr></thead>
+                <thead><tr><th>Invoice</th><th>Plan</th><th className="text-right">Amount</th>{GST_REGISTERED && <th className="text-right">GST incl.</th>}<th>Date</th><th>Payment</th></tr></thead>
                 <tbody>{b.invoices.map((i) => (
-                  <tr key={i.number}><td className="font-mono text-xs">{i.number}</td><td>{PLANS[i.plan].name}</td><td className="num">{fmtRupees(i.amountPaise)}</td><td className="num">{fmtRupees(i.taxPaise)}</td><td className="tnum">{date(i.issuedAt)}</td><td className="font-mono text-xs text-muted">{i.paymentRef}</td></tr>
+                  <tr key={i.number}><td className="font-mono text-xs">{i.number}</td><td>{PLANS[i.plan].name}</td><td className="num">{fmtRupees(i.amountPaise)}</td>{GST_REGISTERED && <td className="num">{fmtRupees(i.taxPaise)}</td>}<td className="tnum">{date(i.issuedAt)}</td><td className="font-mono text-xs text-muted">{i.paymentRef}</td></tr>
                 ))}</tbody>
               </table>
             </div>

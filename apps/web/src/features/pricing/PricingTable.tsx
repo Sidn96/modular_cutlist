@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { FAIR_USE, PLAN_LIST, type PlanCode, type PlanDefinition } from '@panelura/contracts';
+import { FAIR_USE, GST_REGISTERED, PLAN_LIST, type PlanCode, type PlanDefinition } from '@panelura/contracts';
 import { gstNote, planHighlights, priceLabel } from '../../lib/plans';
 
 type Cell = string | boolean;
@@ -55,7 +55,7 @@ export function ComparisonTable({ current }: { current?: PlanCode }) {
           ))}
         </tbody>
       </table>
-      <p className="px-4 py-3 text-xs text-muted">* Unlimited plans have a fair-use ceiling of {FAIR_USE.maxProjects.toLocaleString('en-IN')} active projects and {FAIR_USE.monthlyExports.toLocaleString('en-IN')} exported files per workspace per month. All prices are per month in INR and include 18% GST. Billed monthly through Razorpay; cancel any time.</p>
+      <p className="px-4 py-3 text-xs text-muted">* Unlimited plans have a fair-use ceiling of {FAIR_USE.maxProjects.toLocaleString('en-IN')} active projects and {FAIR_USE.monthlyExports.toLocaleString('en-IN')} exported files per workspace per month. All prices are per month in INR{GST_REGISTERED ? ' and include 18% GST' : ''}. Billed monthly through Razorpay; cancel any time.</p>
     </div>
   );
 }

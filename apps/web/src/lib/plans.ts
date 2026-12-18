@@ -1,4 +1,4 @@
-import { FAIR_USE, fmtRupees, gstOfInclusive, type Entitlements, type PlanDefinition } from '@panelura/contracts';
+import { FAIR_USE, fmtRupees, GST_REGISTERED, gstOfInclusive, type Entitlements, type PlanDefinition } from '@panelura/contracts';
 
 
 const NESTING = { basic: 'Basic nesting (1 strategy)', standard: 'Optimized nesting (6 strategies)', advanced: 'Advanced nesting (30 strategies)' } as const;
@@ -38,4 +38,5 @@ export function planHighlights(plan: PlanDefinition, previous?: PlanDefinition):
 export function priceLabel(p: PlanDefinition) {
   return `₹${(p.pricePaise / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
 }
-export const gstNote = (p: PlanDefinition) => (p.pricePaise ? `incl. ${fmtRupees(gstOfInclusive(p.pricePaise))} GST (18%)` : 'No card needed');
+export const gstNote = (p: PlanDefinition) =>
+  !p.pricePaise ? 'No card needed' : GST_REGISTERED ? `incl. ${fmtRupees(gstOfInclusive(p.pricePaise))} GST (18%)` : 'Billed monthly, cancel any time';

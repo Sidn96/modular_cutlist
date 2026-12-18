@@ -1,3 +1,5 @@
+import { GST_REGISTERED } from '@panelura/contracts';
+
 // Branded transactional email templates. Plain text is always included; HTML is
 // inline-styled table markup so it renders in common mail clients.
 
@@ -38,15 +40,15 @@ export const templates = {
   welcome: (d: { name: string; url: string }) =>
     render('Welcome to Panelura', `Welcome, ${d.name}`, ['Your email is confirmed. Create a project, set your cabinet dimensions and Panelura calculates the panels, cut list and sheet layouts.'], { label: 'Open Panelura', url: d.url }),
   subscription_active: (d: { plan: string; amountPaise: number; url: string }) =>
-    render(`Your Panelura ${d.plan} plan is active`, `${d.plan} plan active`, [`Your ${d.plan} subscription is active at ${rupees(d.amountPaise)} per month (GST included).`, 'Your new features are available now.'], { label: 'View billing', url: d.url }),
+    render(`Your Panelura ${d.plan} plan is active`, `${d.plan} plan active`, [`Your ${d.plan} subscription is active at ${rupees(d.amountPaise)} per month${GST_REGISTERED ? ' (GST included)' : ''}.`, 'Your new features are available now.'], { label: 'View billing', url: d.url }),
   payment_failed: (d: { plan: string; url: string }) =>
     render('Panelura payment failed', 'We could not charge your renewal', [`The renewal payment for your ${d.plan} plan did not go through. Razorpay will retry automatically and your features stay on while it retries.`, 'To avoid losing access, check your payment method.'], { label: 'Review billing', url: d.url }),
   renewal: (d: { plan: string; amountPaise: number; invoiceNumber: string; url: string }) =>
-    render(`Panelura ${d.plan} renewed`, 'Subscription renewed', [`We received ${rupees(d.amountPaise)} (GST included) for your ${d.plan} plan. Invoice ${d.invoiceNumber} is in your billing history.`], { label: 'View invoice', url: d.url }),
+    render(`Panelura ${d.plan} renewed`, 'Subscription renewed', [`We received ${rupees(d.amountPaise)}${GST_REGISTERED ? ' (GST included)' : ''} for your ${d.plan} plan. Invoice ${d.invoiceNumber} is in your billing history.`], { label: 'View invoice', url: d.url }),
   cancellation: (d: { plan: string; endsAt: string | null; url: string }) =>
     render('Your Panelura subscription is cancelled', 'Subscription cancelled', [d.endsAt ? `Your ${d.plan} plan stays active until ${d.endsAt}, then the workspace moves to Free.` : `Your ${d.plan} plan has ended and the workspace is on Free.`, 'Your projects are kept. Some may become read-only if they exceed the Free plan limits.'], { label: 'Resubscribe', url: d.url }),
   invoice: (d: { plan: string; amountPaise: number; invoiceNumber: string; url: string }) =>
-    render(`Panelura invoice ${d.invoiceNumber}`, `Invoice ${d.invoiceNumber}`, [`Amount: ${rupees(d.amountPaise)} including GST, for the ${d.plan} plan.`], { label: 'View billing history', url: d.url }),
+    render(`Panelura invoice ${d.invoiceNumber}`, `Invoice ${d.invoiceNumber}`, [`Amount: ${rupees(d.amountPaise)}${GST_REGISTERED ? ' including GST' : ''}, for the ${d.plan} plan.`], { label: 'View billing history', url: d.url }),
 } as const;
 
 export type TemplateName = keyof typeof templates;
