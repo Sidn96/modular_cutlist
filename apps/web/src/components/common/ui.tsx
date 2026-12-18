@@ -1,4 +1,4 @@
-import { Component, useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
+import { Component, useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type ReactNode } from 'react';
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'ghost';
 const VARIANTS: Record<Variant, string> = {
@@ -37,6 +37,35 @@ export function Field({ label, error, hint, ...rest }: InputHTMLAttributes<HTMLI
     </label>
   );
 }
+
+/**
+ * WAI-ARIA tabs: one tab in the Tab order (roving tabindex), arrows/Home/End move and
+ * select, each tab controls the panel rendered with `tabPanelProps(idPrefix, current)`.
+ */
+export function TabList<T extends string>({ tabs, current, onSelect, idPrefix, label }: {
+  tabs: readonly (readonly [T, ReactNode])[]; current: T; onSelect: (t: T) => void; idPrefix: string; label: string;
+}) {
+  const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
+    const i = tabs.findIndex(([t]) => t === current);
+    const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+    if (next === undefined) return;
+    e.preventDefault();
+    const t = tabs[(next + tabs.length) % tabs.length]![0];
+    onSelect(t);
+    document.getElementById(`${idPrefix}-tab-${t}`)?.focus();
+  };
+  return (
+    <nav className="tabs glass w-fit" role="tablist" aria-label={label} onKeyDown={onKeyDown}>
+      {tabs.map(([t, content]) => (
+        <button key={t} type="button" role="tab" id={`${idPrefix}-tab-${t}`} aria-controls={`${idPrefix}-panel`} aria-selected={current === t}
+          tabIndex={current === t ? 0 : -1} className={current === t ? 'active' : ''} onClick={() => onSelect(t)}>{content}</button>
+      ))}
+    </nav>
+  );
+}
+
+export const tabPanelProps = (idPrefix: string, current: string) =>
+  ({ role: 'tabpanel', id: `${idPrefix}-panel`, 'aria-labelledby': `${idPrefix}-tab-${current}`, tabIndex: 0 }) as const;
 
 export function Spinner({ small }: { small?: boolean }) {
   return <span role="status" aria-label="Loading" className={`inline-block animate-spin rounded-full border-2 border-current border-t-transparent ${small ? 'h-3 w-3' : 'h-6 w-6'}`} />;

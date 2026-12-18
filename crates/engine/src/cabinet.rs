@@ -28,6 +28,10 @@ pub const RUNNER_LENGTHS_MM: [f64; 8] = [250.0, 300.0, 350.0, 400.0, 450.0, 500.
 pub const RUNNER_REAR_CLEARANCE_MM: f64 = 10.0;
 /// Hinge cup centres sit this far from the top and bottom of the door.
 pub const HINGE_END_OFFSET_MM: f64 = 100.0;
+/// Least distance between neighbouring hinge cup centres.
+pub const HINGE_MIN_SPACING_MM: f64 = 100.0;
+/// Least distance from a door end to a hinge cup centre.
+pub const HINGE_MIN_END_OFFSET_MM: f64 = 50.0;
 pub const HANGING_RAIL_DROP_MM: f64 = 60.0;
 pub const SHELF_SUPPORTS_PER_SHELF: i64 = 4;
 /// Sheet margin kept free when deciding whether a back fits in one piece
@@ -341,6 +345,15 @@ pub fn validate_cabinet(c: &CabinetConfig) -> Vec<ValidationError> {
                 "Runner clearance leaves no room for the drawer box.".into(),
             );
         }
+    } else if c.door_count > 0.0 && door_h < MIN_DOOR_HEIGHT_MM {
+        // Without this, short doors got hinge cups printed below the bottom one
+        // (span = door height - 2 x end offset went negative).
+        add(
+            "heightMm",
+            format!(
+                "Doors would be only {door_h:.1} mm high (minimum {MIN_DOOR_HEIGHT_MM}): make the cabinet taller or the toe kick lower."
+            ),
+        );
     }
 
     // ---- Shelves
@@ -469,8 +482,17 @@ fn join_mm(values: &[Len]) -> String {
 
 /// Hinge cup centres measured from the bottom of a door of height `door_h`.
 fn hinge_positions(door_h: Len, count: i64) -> Vec<Len> {
-    let end = mm(HINGE_END_OFFSET_MM);
-    let span = door_h - 2 * end;
+    // Short doors move the cups in from the ends so neighbouring 35 mm cups
+    // stay at least HINGE_MIN_SPACING_MM apart (a 200 mm door used to get two
+    // cups drilled in the same place).
+    let spacing = mm(HINGE_MIN_SPACING_MM) * (count - 1).max(1);
+    let end = mm(HINGE_END_OFFSET_MM)
+        .min((door_h - spacing) / 2)
+        .max(mm(HINGE_MIN_END_OFFSET_MM));
+    let span = (door_h - 2 * end).max(0);
+    if count < 2 {
+        return vec![end.min(door_h); count.max(0) as usize];
+    }
     (0..count)
         .map(|i| end + div_round(i * span, count - 1))
         .collect()

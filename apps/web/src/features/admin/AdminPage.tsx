@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { fmtRupees } from '@panelura/contracts';
 import { api, errorMessage } from '../../lib/api';
-import { Badge, Button, Card, ConfirmDialog, ErrorBanner, PageLoader } from '../../components/common/ui';
+import { Badge, Button, Card, ConfirmDialog, ErrorBanner, PageLoader, TabList, tabPanelProps } from '../../components/common/ui';
 
 type Tab = 'overview' | 'users' | 'workspaces' | 'webhooks' | 'emails' | 'audit';
 const TABS: [Tab, string][] = [['overview', 'Overview'], ['users', 'Users'], ['workspaces', 'Workspaces'], ['webhooks', 'Webhooks'], ['emails', 'Email log'], ['audit', 'Audit']];
@@ -16,15 +16,15 @@ export function AdminPage() {
         <p className="eyebrow">Operations</p>
         <h1 className="mt-1 text-2xl font-semibold">Admin</h1>
       </div>
-      <nav className="tabs glass w-fit" role="tablist">
-        {TABS.map(([t, l]) => <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{l}</button>)}
-      </nav>
-      {tab === 'overview' && <Overview />}
-      {tab === 'users' && <Users />}
-      {tab === 'workspaces' && <Workspaces />}
-      {tab === 'webhooks' && <Webhooks />}
-      {tab === 'emails' && <Emails />}
-      {tab === 'audit' && <Audit />}
+      <TabList idPrefix="admin" label="Admin sections" current={tab} onSelect={setTab} tabs={TABS} />
+      <div {...tabPanelProps('admin', tab)}>
+        {tab === 'overview' && <Overview />}
+        {tab === 'users' && <Users />}
+        {tab === 'workspaces' && <Workspaces />}
+        {tab === 'webhooks' && <Webhooks />}
+        {tab === 'emails' && <Emails />}
+        {tab === 'audit' && <Audit />}
+      </div>
     </div>
   );
 }

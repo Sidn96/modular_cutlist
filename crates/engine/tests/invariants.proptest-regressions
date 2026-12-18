@@ -1,0 +1,10 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 296b78eaa493451bfad28f18761a74729d28268d6e42a4cff2140d2f7f931721 # shrinks to w = 300, h = 300, d = 300, shelves = 0, doors = 1, band_deduct = false
+cc 06262f3f29a31764ea9a636b4385fb0ad66fd7fe5d9e92382f1e2418ce3527c7 # shrinks to w = 309, h = 364, d = 300, shelves = 0, doors = 0, band_deduct = false
+cc 3bab9fe47dfc36d69128a9cc6fad583c23e556fb75552c71b03bd5035800fc86 # shrinks to parts = [(10, 10, 2, false, 0)], kerf = 0, trim = 0, level = Basic, offcuts = [(1000, 3010, 0)]
+cc a902762452b5fa16f8c847ec92aa30a68b27fa9d0a889e4b0b6da91f5435dc98 # shrinks to w = 660, h = 370, d = 168, toe = 160, shelves = 0, doors = 1, gap = 10, band = 0, partitions = 0, drawers = 0, dfh = 80, grooved = false, deduct = false, rotate_grain = false

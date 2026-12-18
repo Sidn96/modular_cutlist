@@ -8,7 +8,7 @@ import { useSession } from '../../stores/session';
 import { ConfigForm, nonFiniteErrors } from '../../components/ConfigForm';
 import { CutListTable } from '../../components/CutListTable';
 import { SheetView } from '../../components/SheetView';
-import { Button, ErrorBanner, PageLoader, Spinner, UpgradeCard } from '../../components/common/ui';
+import { Button, ErrorBanner, PageLoader, Spinner, TabList, tabPanelProps, UpgradeCard } from '../../components/common/ui';
 import { BomTable, ExportsPanel, HistoryPanel, SharePanel } from './panels';
 import { CabinetBar } from './CabinetBar';
 import { OffcutStock } from './OffcutStock';
@@ -154,11 +154,8 @@ export function EditorPage() {
           {canEdit && <Button onClick={() => save(prompt('Name this version', 'Approved by client') ?? undefined)}>Save version</Button>}
         </div>
 
-        <nav className="tabs glass w-fit" role="tablist">
-          {TABS.map(([t, label]) => (
-            <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{label}{t === '3d' && !me.entitlements.view3d ? ' 🔒' : ''}</button>
-          ))}
-        </nav>
+        <TabList idPrefix="editor" label="Project views" current={tab} onSelect={setTab}
+          tabs={TABS.map(([t, label]) => [t, `${label}${t === '3d' && !me.entitlements.view3d ? ' 🔒' : ''}`] as const)} />
 
         {errors.length > 0 && (
           <div className="errors" role="alert">
@@ -167,7 +164,7 @@ export function EditorPage() {
           </div>
         )}
 
-        <section className="panel">
+        <section className="panel" {...tabPanelProps('editor', tab)}>
           {tab === '3d' && !me.entitlements.view3d && <UpgradeCard plan="Basic" title="3D visualization" body="See the assembled cabinet in 3D, orbit around it and check panel positions before cutting. The cut list, sheet layouts and costs stay available on Free." />}
           {tab === '3d' && me.entitlements.view3d && (out ? <Suspense fallback={<PageLoader />}><Viewport3D boxes={out.cabinet.boxes} /></Suspense> : <Waiting errors={errors} />)}
           {tab === 'room' && <RoomPanel inputs={inputs} result={out?.layout ?? null} errors={errors} readOnly={!canEdit} onChange={ed.edit} />}

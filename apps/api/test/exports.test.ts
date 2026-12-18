@@ -39,6 +39,28 @@ describe('exports', () => {
     expect(a.body).toContain('Grand total,,,8042.03');
   });
 
+  // Regression: user-typed names went into CSV cells unescaped, so a material named
+  // "=HYPERLINK(...)" became a live formula when the shop opened the file in Excel.
+  it('neutralises spreadsheet formulas in user-typed names', async () => {
+    const c = new Client(t);
+    await setPlan(t, (await c.register('Inj', 'Inject shop')).me.org.id, 'basic');
+    const pid = (await c.post('/v1/projects', { name: 'Inject' })).json().id;
+    const d = (await c.get(`/v1/projects/${pid}`)).json();
+    const evil = '=HYPERLINK("http://evil.example","open")';
+    const inputs = { ...d.inputs, cabinet: { ...d.inputs.cabinet, carcassMaterial: { ...d.inputs.cabinet.carcassMaterial, name: evil } } };
+    expect((await c.put(`/v1/projects/${pid}/draft`, { inputs }, { 'if-match': String(d.currentRevision) })).statusCode).toBeLessThan(300);
+    for (const format of ['cutlist.csv', 'bom.csv'] as const) {
+      const body = (await c.get((await c.post(`/v1/projects/${pid}/exports`, { format })).json().downloadUrl)).body as string;
+      expect(body, format).toContain(`"'=HYPERLINK(`);
+      // No cell may start with a formula trigger once CSV quoting is removed.
+      for (const line of body.trim().split('\n')) {
+        for (const cell of line.match(/("([^"]|"")*"|[^,]*)/g)!.filter(Boolean)) {
+          expect(cell.replace(/^"|"$/g, ''), `${format}: ${line}`).not.toMatch(/^[=+@\t\r]|^-(?!\d)/);
+        }
+      }
+    }
+  });
+
   it('does not allow any export on the free plan, even if the client asks', async () => {
     const f = new Client(t);
     await f.register('Free', 'Free shop');

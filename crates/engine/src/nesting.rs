@@ -8,7 +8,7 @@ use crate::error::{EngineResult, ValidationError};
 use crate::types::*;
 use crate::units::{fmt_mm, mm, Len};
 
-pub const NESTING_VERSION: &str = "guillotine-multistrategy-0.3.0";
+pub const NESTING_VERSION: &str = "guillotine-multistrategy-0.4.0";
 
 #[derive(Debug, Clone)]
 struct PartInstance {
@@ -105,8 +105,24 @@ pub fn nest_panels(
     if !cfg_errors.is_empty() {
         return Err(cfg_errors);
     }
+    // Parts are tracked by key (`id`, or `id-N` when qty > 1). Two parts with one
+    // key would be confused for each other when filling stock offcuts and one
+    // would silently go missing, so refuse them outright.
+    let mut keys = BTreeSet::new();
+    for p in panels {
+        for i in 0..p.qty.max(0) {
+            let key = if p.qty > 1 { format!("{}-{}", p.id, i + 1) } else { p.id.clone() };
+            if !keys.insert(key.clone()) {
+                return Err(vec![ValidationError::new(
+                    "panels",
+                    format!("Two parts share the id \"{key}\": every part needs its own id."),
+                )]);
+            }
+        }
+    }
     let kerf = mm(cfg.kerf_mm);
     let trim = mm(cfg.trim_mm);
+    let (min_l, min_w) = (mm(cfg.min_offcut_length_mm), mm(cfg.min_offcut_width_mm));
     let mut errors = Vec::new();
     let mut sheets: Vec<SheetLayout> = Vec::new();
     let mut sheets_saved: Vec<SheetsSaved> = Vec::new();
@@ -243,7 +259,10 @@ pub fn nest_panels(
                 for mut layout in trial.drain(..) {
                     layout.index = sheets.len() as u32 + 1;
                     match validate_layout(&layout) {
-                        Ok(cuts) => layout.cuts = cuts,
+                        Ok(cuts) => {
+                            layout.offcuts = offcuts_after_cuts(&layout.offcuts, &cuts, kerf, min_l, min_w);
+                            layout.cuts = cuts;
+                        }
                         Err(e) => errors.extend(e),
                     }
                     sheets.push(layout);
@@ -277,7 +296,10 @@ pub fn nest_panels(
                 offcut_id: None,
             };
             match validate_layout(&layout) {
-                Ok(cuts) => layout.cuts = cuts,
+                Ok(cuts) => {
+                    layout.offcuts = offcuts_after_cuts(&layout.offcuts, &cuts, kerf, min_l, min_w);
+                    layout.cuts = cuts;
+                }
                 Err(e) => errors.extend(e),
             }
             sheets.push(layout);
@@ -615,7 +637,7 @@ pub fn validate_layout(s: &SheetLayout) -> EngineResult<Vec<Cut>> {
         w: max_x - min_x,
         h: max_y - min_y,
     };
-    if !guillotine(&refs, region, s.kerf, &mut cuts) {
+    if !guillotine(&refs, region, s.kerf, &s.offcuts, &mut cuts) {
         return Err(vec![ValidationError::new(
             "nesting",
             format!("{place}: layout cannot be cut with straight edge-to-edge cuts."),
@@ -631,11 +653,19 @@ pub fn validate_layout(s: &SheetLayout) -> EngineResult<Vec<Cut>> {
 /// crosses; rips (along the sheet length) are tried before crosscuts. Taking
 /// the first valid cut is safe: restricting a guillotine pattern to either side
 /// of any valid full-length cut is still a guillotine pattern.
-fn guillotine(parts: &[&Placement], region: Rect, kerf: Len, cuts: &mut Vec<Cut>) -> bool {
+fn guillotine(parts: &[&Placement], region: Rect, kerf: Len, keep: &[Rect], cuts: &mut Vec<Cut>) -> bool {
     if parts.len() <= 1 {
         return true;
     }
-    for axis in [Axis::Y, Axis::X] {
+    // First look for a cut that leaves every reported offcut whole; only if
+    // there is none, accept one through an offcut (it is split afterwards).
+    for (pass, axis) in [(0, Axis::Y), (0, Axis::X), (1, Axis::Y), (1, Axis::X)] {
+        if pass == 1 && axis == Axis::Y {
+            if let Some((cut, rest)) = release_cut(parts, region, kerf, keep) {
+                cuts.push(cut);
+                return guillotine(parts, rest, kerf, keep, cuts);
+            }
+        }
         let end = |p: &Placement| {
             if axis == Axis::Y {
                 p.y + p.h
@@ -653,6 +683,13 @@ fn guillotine(parts: &[&Placement], region: Rect, kerf: Len, cuts: &mut Vec<Cut>
                 .filter(|p| start(p) >= at + kerf)
                 .collect();
             if before.is_empty() || after.is_empty() || before.len() + after.len() != parts.len() {
+                continue;
+            }
+            let (from, to) = match axis {
+                Axis::Y => (region.x, region.x + region.w),
+                Axis::X => (region.y, region.y + region.h),
+            };
+            if pass == 0 && keep.iter().any(|o| cut_crosses(axis, at, from, to, kerf, o)) {
                 continue;
             }
             let (r1, r2, cut) = match axis {
@@ -694,8 +731,82 @@ fn guillotine(parts: &[&Placement], region: Rect, kerf: Len, cuts: &mut Vec<Cut>
                 ),
             };
             cuts.push(cut);
-            return guillotine(&before, r1, kerf, cuts) && guillotine(&after, r2, kerf, cuts);
+            return guillotine(&before, r1, kerf, keep, cuts) && guillotine(&after, r2, kerf, keep, cuts);
         }
     }
     false
+}
+
+/// A cut along a part edge with every part on one side and a whole offcut on
+/// the other: setting the offcut aside first keeps it whole when no cut between
+/// the parts can avoid it. Returns the cut and the region left with the parts.
+fn release_cut(parts: &[&Placement], region: Rect, kerf: Len, keep: &[Rect]) -> Option<(Cut, Rect)> {
+    for axis in [Axis::Y, Axis::X] {
+        let (r0, r1, from, to) = match axis {
+            Axis::Y => (region.y, region.y + region.h, region.x, region.x + region.w),
+            Axis::X => (region.x, region.x + region.w, region.y, region.y + region.h),
+        };
+        let at = parts.iter().map(|p| if axis == Axis::Y { p.y + p.h } else { p.x + p.w }).max()?;
+        if at + kerf >= r1 {
+            continue;
+        }
+        let inside = |o: &Rect| o.x >= region.x && o.y >= region.y && o.x + o.w <= region.x + region.w && o.y + o.h <= region.y + region.h;
+        let beyond = |o: &Rect| if axis == Axis::Y { o.y >= at + kerf } else { o.x >= at + kerf };
+        if !keep.iter().any(|o| inside(o) && beyond(o)) || keep.iter().any(|o| cut_crosses(axis, at, from, to, kerf, o)) {
+            continue;
+        }
+        let rest = match axis {
+            Axis::Y => Rect { h: at - r0, ..region },
+            Axis::X => Rect { w: at - r0, ..region },
+        };
+        return Some((Cut { order: 0, axis, at, from, to }, rest));
+    }
+    None
+}
+
+/// Whether a saw cut (kerf wide, starting at `at`, running from..to) passes through `o`.
+pub fn cut_crosses(axis: Axis, at: Len, from: Len, to: Len, kerf: Len, o: &Rect) -> bool {
+    let (a0, a1, b0, b1) = match axis {
+        Axis::Y => (o.y, o.y + o.h, o.x, o.x + o.w),
+        Axis::X => (o.x, o.x + o.w, o.y, o.y + o.h),
+    };
+    let across = if kerf > 0 { a0 < at + kerf && at < a1 } else { a0 < at && at < a1 };
+    across && from < b1 && b0 < to
+}
+
+/// The offcuts as they really come off the saw: any offcut a cut passes
+/// through is replaced by the pieces either side of it, and pieces smaller
+/// than the reusable minimum are dropped.
+pub fn offcuts_after_cuts(offcuts: &[Rect], cuts: &[Cut], kerf: Len, min_l: Len, min_w: Len) -> Vec<Rect> {
+    let mut out: Vec<Rect> = offcuts.to_vec();
+    for c in cuts {
+        let mut next = Vec::with_capacity(out.len());
+        for o in out {
+            if !cut_crosses(c.axis, c.at, c.from, c.to, kerf, &o) {
+                next.push(o);
+                continue;
+            }
+            // Work in (a = across the cut, b = along it) and map back.
+            let (a0, a1, b0, b1) = match c.axis {
+                Axis::Y => (o.y, o.y + o.h, o.x, o.x + o.w),
+                Axis::X => (o.x, o.x + o.w, o.y, o.y + o.h),
+            };
+            let (s0, s1) = (b0.max(c.from), b1.min(c.to));
+            let mut pieces = vec![
+                (a0, a1, b0, s0),               // beside the cut's start
+                (a0, a1, s1, b1),               // beside the cut's end
+                (a0, c.at, s0, s1),             // before the kerf
+                (c.at + kerf, a1, s0, s1),      // after the kerf
+            ];
+            pieces.retain(|&(p0, p1, q0, q1)| p1 > p0 && q1 > q0);
+            next.extend(pieces.into_iter().map(|(p0, p1, q0, q1)| match c.axis {
+                Axis::Y => Rect { x: q0, y: p0, w: q1 - q0, h: p1 - p0 },
+                Axis::X => Rect { x: p0, y: q0, w: p1 - p0, h: q1 - q0 },
+            }));
+        }
+        out = next;
+    }
+    out.retain(|f| f.w.max(f.h) >= min_l && f.w.min(f.h) >= min_w);
+    out.sort_by_key(|f| (f.y, f.x));
+    out
 }

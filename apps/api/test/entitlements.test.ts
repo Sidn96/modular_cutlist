@@ -90,6 +90,22 @@ describe('limited DXF on Starter', () => {
     // Other formats are unaffected.
     expect((await w.c.post(`/v1/projects/${pid}/exports`, { format: 'cutlist.csv' })).statusCode).toBe(201);
   });
+
+  // Regression: the limit was counted under a lock in one transaction and the export
+  // inserted in another after the file was built, so a burst of parallel requests
+  // all saw the last free slot and all succeeded.
+  it('gives the last DXF slot to exactly one of many parallel requests', async () => {
+    const w = await workspace('starter');
+    const pid = (await w.c.post('/v1/projects', { name: 'Race' })).json().id;
+    const limit = PLANS.starter.entitlements.dxfMonthlyLimit!;
+    await t.admin.export.createMany({
+      data: Array.from({ length: limit - 1 }, () => ({ orgId: w.orgId, projectId: pid, revisionNumber: 1, format: 'layout_dxf' as const, status: 'ready' as const, engineVersion: 'x', inputHash: 'x', createdBy: w.userId })),
+    });
+    const results = await Promise.all(Array.from({ length: 8 }, () => w.c.post(`/v1/projects/${pid}/exports`, { format: 'layout.dxf' })));
+    const codes = results.map((r) => r.statusCode).sort();
+    expect(codes).toEqual([201, 402, 402, 402, 402, 402, 402, 402]);
+    expect(await t.admin.export.count({ where: { orgId: w.orgId, format: 'layout_dxf', status: 'ready' } })).toBe(limit);
+  });
 });
 
 describe('nesting level cap', () => {

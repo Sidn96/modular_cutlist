@@ -3,11 +3,20 @@
 use crate::types::*;
 use crate::units::fmt_mm;
 
+/// Text that a spreadsheet would run as a formula (OWASP "CSV injection"):
+/// starts with = + - @ tab or CR and is not a plain number.
+fn is_formula(v: &str) -> bool {
+    v.starts_with(['=', '+', '-', '@', '\t', '\r']) && v.parse::<f64>().is_err()
+}
+
 fn cell(v: &str) -> String {
-    if v.contains([',', '"', '\n']) {
+    // Material, cabinet and wall names are typed by users and land in these
+    // files; a leading apostrophe makes Excel/Sheets show them as text.
+    let v = if is_formula(v) { format!("'{v}") } else { v.to_string() };
+    if v.contains([',', '"', '\n', '\r']) {
         format!("\"{}\"", v.replace('"', "\"\""))
     } else {
-        v.to_string()
+        v
     }
 }
 
@@ -147,4 +156,21 @@ pub fn bom_csv(bom: &Bom) -> String {
         ]);
     }
     to_csv(&rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cell;
+
+    #[test]
+    fn neutralises_formulas_but_keeps_numbers() {
+        assert_eq!(cell("=HYPERLINK(\"http://x\",\"y\")"), "\"'=HYPERLINK(\"\"http://x\"\",\"\"y\"\")\"");
+        assert_eq!(cell("+cmd|' /C calc'!A0"), "'+cmd|' /C calc'!A0");
+        assert_eq!(cell("@SUM(A1)"), "'@SUM(A1)");
+        assert_eq!(cell("-2+3"), "'-2+3");
+        assert_eq!(cell("\t=1"), "'\t=1");
+        assert_eq!(cell("-0.5"), "-0.5");
+        assert_eq!(cell("18 mm MDF"), "18 mm MDF");
+        assert_eq!(cell("a,b"), "\"a,b\"");
+    }
 }

@@ -4,7 +4,7 @@ import type { ExportFormat as DbFormat } from '@prisma/client';
 import { z } from 'zod';
 import { capNestLevel, exportCeiling, FAIR_USE, type Entitlements, type PlanInput } from '@panelura/contracts';
 import type { AppContext } from '../../context.js';
-import { withOrg } from '../../db.js';
+import { withOrg, type Tx } from '../../db.js';
 import { audit } from '../../lib/audit.js';
 import * as engine from '../../lib/engine.js';
 import { AppError, notFound, paymentRequired } from '../../lib/errors.js';
@@ -56,24 +56,28 @@ export async function exportRoutes(app: FastifyInstance, ctx: AppContext) {
       const denied = allowedFormat(ent, req.body.format);
       if (denied) throw paymentRequired(denied);
 
-      const { project, rev } = await withOrg(ctx.prisma, a.orgId, async (tx) => {
-        const project = await tx.project.findFirst({ where: { id: req.params.id, deletedAt: null } });
-        if (!project) throw notFound('Project');
-        const start = new Date();
-        start.setUTCDate(1);
-        start.setUTCHours(0, 0, 0, 0);
-        // Serialise limit checks per workspace so two parallel requests cannot both take the last slot.
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`exports:${a.orgId}`}))`;
-        const used = await tx.export.count({ where: { createdAt: { gte: start }, status: 'ready' } });
+      const monthStart = new Date();
+      monthStart.setUTCDate(1);
+      monthStart.setUTCHours(0, 0, 0, 0);
+      /** Throws 402 when this export would go over the plan. Authoritative only under the lock below. */
+      const checkLimits = async (tx: Tx) => {
+        const used = await tx.export.count({ where: { createdAt: { gte: monthStart }, status: 'ready' } });
         if (used >= exportCeiling(ent)) {
           throw paymentRequired(ent.monthlyExports === null
             ? `Fair-use limit reached: ${FAIR_USE.monthlyExports} exports per workspace per month. Contact support if you need more.`
             : 'Your plan does not include exports.');
         }
         if (req.body.format === 'layout.dxf' && ent.dxfExport === 'limited' && ent.dxfMonthlyLimit !== null) {
-          const dxf = await tx.export.count({ where: { createdAt: { gte: start }, status: 'ready', format: 'layout_dxf' } });
+          const dxf = await tx.export.count({ where: { createdAt: { gte: monthStart }, status: 'ready', format: 'layout_dxf' } });
           if (dxf >= ent.dxfMonthlyLimit) throw paymentRequired(`Your plan includes ${ent.dxfMonthlyLimit} DXF exports a month (used ${dxf}). Upgrade to Professional for unlimited DXF.`);
         }
+      };
+
+      const { project, rev } = await withOrg(ctx.prisma, a.orgId, async (tx) => {
+        const project = await tx.project.findFirst({ where: { id: req.params.id, deletedAt: null } });
+        if (!project) throw notFound('Project');
+        // Cheap early refusal so over-limit workspaces do not build files; re-checked under the lock below.
+        await checkLimits(tx);
         const number = req.body.revision ?? project.currentRevision;
         const rev = await tx.projectRevision.findUnique({ where: { projectId_number: { projectId: project.id, number } } });
         if (!rev) throw notFound('Revision');
@@ -105,6 +109,10 @@ export async function exportRoutes(app: FastifyInstance, ctx: AppContext) {
       }
 
       const record = await withOrg(ctx.prisma, a.orgId, async (tx) => {
+        // Serialise per workspace and count again in the same transaction that inserts the
+        // export, so parallel requests cannot all take the last slot.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`exports:${a.orgId}`}))`;
+        await checkLimits(tx);
         const created = await tx.export.create({
           data: {
             orgId: a.orgId, projectId: project.id, revisionNumber: rev.number, format: spec.db, status: 'ready',
